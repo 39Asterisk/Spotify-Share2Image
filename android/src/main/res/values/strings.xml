@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 启动器和系统分享菜单都会显示这个应用名称。 -->
+    <string name="app_name">Share2Image</string>
+</resources>

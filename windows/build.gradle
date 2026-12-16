@@ -1,0 +1,43 @@
+// 两个入口共用一个 JVM 模块和核心源码，避免命令行与界面出现两套规则。
+plugins {
+    id 'org.jetbrains.kotlin.jvm' version '2.2.21'
+    id 'org.jetbrains.kotlin.plugin.compose' version '2.2.21'
+}
+
+repositories {
+    mavenCentral()
+    google { content { includeGroupByRegex('androidx[.].*') } }
+}
+
+layout.buildDirectory.set(file('../.build/windows/app'))
+kotlin {
+    jvmToolchain(21)
+    sourceSets.main.kotlin.srcDir('../core/src/main/kotlin')
+}
+sourceSets.main.resources.srcDir('../core/src/main/resources')
+
+dependencies {
+    implementation 'org.jetbrains.compose.desktop:desktop-jvm-windows-x64:1.9.3'
+    implementation 'org.jetbrains.compose.material3:material3-desktop:1.9.0'
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.10.2'
+    implementation files('../core/libs/jsoup-1.21.2.jar')
+    testImplementation 'junit:junit:4.13.2'
+}
+
+// 提前释放 Skiko 绘图库，无需在使用者主目录创建缓存或在首次启动联网。
+def nativeRuntime = configurations.runtimeClasspath.filter { it.name.startsWith('skiko-awt-runtime-') }
+tasks.register('stageWindows', Sync) {
+    dependsOn tasks.jar
+    from tasks.jar
+    from(configurations.runtimeClasspath - nativeRuntime)
+    from({ zipTree(nativeRuntime.singleFile) }) { include 'skiko-windows-x64.dll', 'icudtl.dat' }
+    into layout.buildDirectory.dir('input')
+}
+
+// 测试也用成品目录中的 DLL，确保无需写入用户主目录。
+tasks.test {
+    dependsOn 'stageWindows'
+    systemProperty 'skiko.library.path', layout.buildDirectory.dir('input').get().asFile.absolutePath
+    systemProperty 'java.awt.headless', 'true'
+    systemProperty 'preview.folder', layout.buildDirectory.dir('screens').get().asFile.absolutePath
+}

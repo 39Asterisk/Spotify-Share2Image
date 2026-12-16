@@ -1,0 +1,20 @@
+# 本地下载的工具、构建输出与测试包都可重新生成。
+.build/
+.tools/
+dist/
+**/.gradle/
+**/.kotlin/
+**/build/
+**/local.properties
+
+# 不要把私钥、开发机路径或个人设置提交到仓库。
+*.keystore
+*.jks
+*.p12
+*.pem
+.env
+.idea/
+*.iml
+*.log
+hs_err_pid*
+Thumbs.db

@@ -1,0 +1,182 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
+package app.share2image.android
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+
+/** 制作页按操作顺序排列输入、预览、范围和导出。输入框与系统分享共用一套链接解析逻辑。 */
+@Composable
+internal fun MakePage(
+    modifier: Modifier,
+    scrolling: ScrollState,
+    state: EditorState,
+    preview: Preview,
+    ready: Boolean,
+    editor: EditorModel,
+    onOpenSong: (Song) -> Unit,
+    onColors: () -> Unit,
+    onExport: () -> Unit
+) {
+    val focus = LocalFocusManager.current
+    Column(
+        modifier.verticalScroll(scrolling).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        OutlinedTextField(
+            value = state.link,
+            onValueChange = editor::changeLink,
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            textStyle = MaterialTheme.typography.bodyLarge,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
+            label = { Text("歌曲链接", style = MaterialTheme.typography.bodyMedium) },
+            leadingIcon = { Icon(painterResource(R.drawable.ic_link), null) },
+            trailingIcon = {
+                if (state.link.isNotEmpty()) {
+                    IconButton(onClick = { editor.changeLink("") }) {
+                        Icon(painterResource(R.drawable.ic_clear), "清空歌曲链接")
+                    }
+                }
+            },
+            isError = state.inputError != null
+        )
+        PreviewCard(state, preview, onOpenSong, onRetry = editor::retry)
+
+        // 「仅卡片」不需要底图。切换范围只重新绘制，不重新发起网络请求。
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            Frame.entries.forEachIndexed { i, frame ->
+                SegmentedButton(
+                    selected = state.frame == frame,
+                    onClick = {
+                        focus.clearFocus()
+                        editor.changeFrame(frame)
+                    },
+                    shape = SegmentedButtonDefaults.itemShape(i, Frame.entries.size),
+                    label = { Text(frame.label, style = MaterialTheme.typography.labelLarge) }
+                )
+            }
+        }
+        EditorActions(state, ready, onColors, onExport)
+    }
+}
+
+/** 等比预览完整图。未就绪时只显示加载、错误或输入提示，防止上一首歌的图片误导用户。 */
+@Composable
+private fun PreviewCard(state: EditorState, preview: Preview, onOpenSong: (Song) -> Unit, onRetry: () -> Unit) {
+    val busy = state.fetching || state.extracting || preview.drawing
+    val problem = state.inputError ?: state.fetchError ?: state.paletteError ?: preview.error
+    ElevatedCard(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge) {
+        Column(
+            Modifier.fillMaxWidth().padding(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            val image = preview.bitmap
+            val song = state.song
+            if (image != null && song != null) {
+                Image(
+                    bitmap = image.asImageBitmap(),
+                    contentDescription = "${song.title} · ${song.artist} 的歌曲分享卡",
+                    modifier = Modifier.fillMaxWidth().height(292.dp),
+                    contentScale = ContentScale.Fit
+                )
+                Text("PNG · ${state.frame.dimensions}", style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                TextButton(onClick = { onOpenSong(song) }) {
+                    Icon(painterResource(R.drawable.ic_link), null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("在 Spotify 打开", style = MaterialTheme.typography.labelLarge)
+                }
+            } else {
+                Column(
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 240.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically)
+                ) {
+                    when {
+                        busy -> {
+                            LinearProgressIndicator(Modifier.fillMaxWidth())
+                            val action = when {
+                                state.fetching -> "正在加载曲目与封面…"
+                                state.extracting -> "正在从封面取色…"
+                                else -> "正在生成分享图…"
+                            }
+                            Text(action, style = MaterialTheme.typography.bodyMedium)
+                        }
+                        problem != null -> {
+                            Text(problem, style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.error)
+                            if (state.id != null) {
+                                FilledTonalButton(onClick = onRetry) {
+                                    Text("重试", style = MaterialTheme.typography.labelLarge)
+                                }
+                            }
+                        }
+                        else -> {
+                            Icon(painterResource(R.drawable.ic_create), null, Modifier.size(48.dp),
+                                tint = MaterialTheme.colorScheme.primary)
+                            Text("粘贴 Spotify 歌曲链接", style = MaterialTheme.typography.titleMedium)
+                            Text("也可以从 Spotify 分享到本应用", style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 取色和导出操作可在窄屏或大字号下自动换行，不让按钮互相遮挡。 */
+@Composable
+private fun EditorActions(state: EditorState, ready: Boolean, onColors: () -> Unit, onExport: () -> Unit) {
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        if (state.frame == Frame.FULL) {
+            val picked = state.palette.getOrNull(state.appliedIndex)
+            FilledTonalButton(enabled = picked != null, onClick = onColors) {
+                if (picked != null) {
+                    ColorDot(picked, Modifier.size(20.dp))
+                    Spacer(Modifier.width(8.dp))
+                }
+                Text(if (state.appliedIndex == 0) "自动取色" else "自选底色",
+                    style = MaterialTheme.typography.labelLarge)
+                Icon(painterResource(R.drawable.ic_expand), null, Modifier.size(18.dp))
+            }
+        } else {
+            Text("无底图 · 保留圆角", modifier = Modifier.padding(vertical = 14.dp),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        // 扩展悬浮按钮没有 enabled 参数，准备期间换成真正不可点击的标准 M3 按钮。
+        if (ready) {
+            ExtendedFloatingActionButton(
+                onClick = onExport,
+                icon = { Icon(painterResource(R.drawable.ic_save), null) },
+                text = { Text("导出 PNG", style = MaterialTheme.typography.labelLarge) }
+            )
+        } else {
+            FilledTonalButton(onClick = {}, enabled = false) {
+                Text(if (state.exporting) "正在导出…" else "导出 PNG", style = MaterialTheme.typography.labelLarge)
+            }
+        }
+    }
+}

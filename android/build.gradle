@@ -1,0 +1,52 @@
+// Android Gradle 插件 9 已自带 Kotlin 编译器。Compose 插件必须和内置 Kotlin 版本一致。
+plugins {
+    id 'com.android.application' version '9.0.0'
+    id 'org.jetbrains.kotlin.plugin.compose' version '2.2.10'
+}
+
+android {
+    namespace = 'app.share2image.android'
+    compileSdk = 36
+    buildToolsVersion = '36.0.0'
+
+    // 支持 Android 10 及以上手机，保存图片时直接写到系统相册。
+    defaultConfig {
+        applicationId = 'app.share2image.android'
+        minSdk = 29
+        targetSdk = 36
+        versionCode = 1
+        versionName = '0.1.0'
+
+        // 在单独的测试 APK 中运行真机检查，主应用无需携带测试代码或申请额外权限。
+        testInstrumentationRunner = 'app.share2image.android.ShareImageTest'
+    }
+
+    // 直接使用同一份 Kotlin 源文件，避免在桌面与手机各维护一份链接解析和取色代码。
+    sourceSets {
+        main {
+            kotlin.srcDir('../core/src/main/kotlin')
+        }
+    }
+
+    // 构建时使用 JDK 17，应用代码生成兼容 Java 8 的字节码。
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_1_8
+        targetCompatibility = JavaVersion.VERSION_1_8
+    }
+    buildFeatures {
+        compose = true
+    }
+}
+
+// 锁定直接依赖版本，只引入 Material 3。图标使用项目内自带的矢量资源。
+dependencies {
+    // 复用共享核心中固定版本的网页解析库，不由手机在运行时临时下载。
+    implementation files('../core/libs/jsoup-1.21.2.jar')
+    implementation 'androidx.activity:activity-compose:1.10.1'
+    implementation 'androidx.core:core-ktx:1.15.0'
+    implementation 'androidx.lifecycle:lifecycle-viewmodel-ktx:2.8.7'
+    implementation 'androidx.compose.ui:ui:1.9.0'
+    implementation 'androidx.compose.foundation:foundation:1.9.0'
+    implementation 'androidx.compose.material3:material3:1.4.0'
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2'
+}

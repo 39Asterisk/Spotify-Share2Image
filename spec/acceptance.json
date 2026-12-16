@@ -1,0 +1,288 @@
+{
+  "schemaVersion": 4,
+  "command": "ssti URL",
+  "example": "ssti https://open.spotify.com/track/1c8gk2PeTE04A1pIDH9YMk",
+  "description": "验收清单，非测试运行报告。每例独立，argv 不含程序名，overrides 覆盖 defaults。error 仅为故障分类，用户看到中文提示。cli.cardOnly 为 Windows 持久设置。file 相对当前目录，null 表示不生成文件。整图采用 output，仅卡片采用 cardOnlyOutput。",
+  "defaults": {
+    "sharePage": "public",
+    "existingFiles": [],
+    "writable": true,
+    "cli": { "cardOnly": false }
+  },
+  "output": {
+    "format": "PNG",
+    "pixels": [1080, 1920],
+    "background": "automatic",
+    "paletteSource": "albumCover",
+    "maxCandidates": 6
+  },
+  "cardOnlyOutput": {
+    "format": "PNG",
+    "pixels": [954, 1296],
+    "background": null,
+    "outerMarginPx": 0,
+    "transparentCorners": true,
+    "paletteExtractionCalls": 0
+  },
+  "paletteCases": [
+    {
+      "name": "参考图封面区域的六个候选色按与目标亮度的差值排序",
+      "candidates": ["#A2A3A6", "#1A1A1C", "#67686B", "#828488", "#7C7C84", "#4A4C4F"],
+      "expect": { "recommended": "#4A4C4F", "candidateCount": 6 }
+    },
+    {
+      "name": "同亮度差时保留原顺序并去重",
+      "candidates": ["#3A3A3A", "#383838", "#3A3A3A"],
+      "expect": { "recommended": "#3A3A3A", "candidateCount": 2 }
+    },
+    {
+      "name": "纯白封面保留单一原色",
+      "candidates": ["#FFFFFF"],
+      "expect": { "recommended": "#FFFFFF", "candidateCount": 1 }
+    }
+  ],
+  "cases": [
+    {
+      "name": "示例命令默认从专辑封面自动取色，整图使用其中一个代表色",
+      "argv": ["https://open.spotify.com/track/1c8gk2PeTE04A1pIDH9YMk"],
+      "overrides": { "coverFixture": "multicolor" },
+      "expect": {
+        "exitCode": 0,
+        "trackId": "1c8gk2PeTE04A1pIDH9YMk",
+        "file": "1c8gk2PeTE04A1pIDH9YMk.song.png",
+        "profile": "output",
+        "backgroundInCandidates": true
+      }
+    },
+    {
+      "name": "单色封面保留原色，不补齐其他颜色",
+      "argv": ["https://open.spotify.com/track/1c8gk2PeTE04A1pIDH9YMk"],
+      "overrides": { "coverFixture": "solid" },
+      "expect": {
+        "exitCode": 0,
+        "file": "1c8gk2PeTE04A1pIDH9YMk.song.png",
+        "profile": "output",
+        "candidateCount": 1,
+        "backgroundMatchesCover": true
+      }
+    },
+    {
+      "name": "保存仅卡片设置并重新启动后，同一命令只导出内卡",
+      "argv": ["https://open.spotify.com/track/1c8gk2PeTE04A1pIDH9YMk"],
+      "overrides": { "cli": { "cardOnly": true } },
+      "expect": { "exitCode": 0, "file": "1c8gk2PeTE04A1pIDH9YMk.song.png", "profile": "cardOnlyOutput" }
+    },
+    {
+      "name": "仅卡片与已有整图重名时保留原文件并按相同规则编号",
+      "argv": ["https://open.spotify.com/track/1c8gk2PeTE04A1pIDH9YMk"],
+      "overrides": { "cli": { "cardOnly": true }, "existingFiles": ["1c8gk2PeTE04A1pIDH9YMk.song.png"] },
+      "expect": { "exitCode": 0, "file": "1c8gk2PeTE04A1pIDH9YMk.song-2.png", "profile": "cardOnlyOutput" }
+    },
+    {
+      "name": "仅卡片模式也要拒绝不受信任的封面地址",
+      "argv": ["https://open.spotify.com/track/1c8gk2PeTE04A1pIDH9YMk"],
+      "overrides": { "cli": { "cardOnly": true }, "sharePage": "invalidCoverHost" },
+      "expect": { "exitCode": 1, "file": null, "error": "INVALID_COVER_HOST" }
+    },
+    {
+      "name": "普通分享链接生成一张歌曲卡",
+      "argv": ["https://open.spotify.com/track/1c8gk2PeTE04A1pIDH9YMk?si=0123456789abcdef"],
+      "expect": { "exitCode": 0, "trackId": "1c8gk2PeTE04A1pIDH9YMk", "file": "1c8gk2PeTE04A1pIDH9YMk.song.png" }
+    },
+    {
+      "name": "含卡片引用的分享链接仍自动从封面取色",
+      "argv": ["https://open.spotify.com/track/1c8gk2PeTE04A1pIDH9YMk?si=ExampleShareIdentifier&utm_source=copy-link&sci=spotify%3Acard-config%3AExampleCardConfig12345"],
+      "expect": { "exitCode": 0, "trackId": "1c8gk2PeTE04A1pIDH9YMk", "file": "1c8gk2PeTE04A1pIDH9YMk.song.png" }
+    },
+    {
+      "name": "无效的卡片引用不影响曲目识别",
+      "argv": ["https://open.spotify.com/track/1c8gk2PeTE04A1pIDH9YMk?sci=invalid"],
+      "expect": { "exitCode": 0, "trackId": "1c8gk2PeTE04A1pIDH9YMk", "file": "1c8gk2PeTE04A1pIDH9YMk.song.png" }
+    },
+    {
+      "name": "同名文件保留，新文件加序号",
+      "argv": ["https://open.spotify.com/track/1c8gk2PeTE04A1pIDH9YMk"],
+      "overrides": { "existingFiles": ["1c8gk2PeTE04A1pIDH9YMk.song.png"] },
+      "expect": { "exitCode": 0, "trackId": "1c8gk2PeTE04A1pIDH9YMk", "file": "1c8gk2PeTE04A1pIDH9YMk.song-2.png" }
+    },
+    {
+      "name": "公开分享信息缺少歌名",
+      "argv": ["https://open.spotify.com/track/1c8gk2PeTE04A1pIDH9YMk"],
+      "overrides": { "sharePage": "missingTitle" },
+      "expect": { "exitCode": 1, "file": null, "error": "MISSING_METADATA" }
+    },
+    {
+      "name": "分享页与输入的歌曲 ID 不符",
+      "argv": ["https://open.spotify.com/track/1c8gk2PeTE04A1pIDH9YMk"],
+      "overrides": { "sharePage": "mismatchedTrack" },
+      "expect": { "exitCode": 1, "file": null, "error": "MISMATCHED_TRACK" }
+    },
+    {
+      "name": "当前目录不可写",
+      "argv": ["https://open.spotify.com/track/1c8gk2PeTE04A1pIDH9YMk"],
+      "overrides": { "writable": false },
+      "expect": { "exitCode": 1, "file": null, "error": "WRITE_FAILED" }
+    },
+    {
+      "name": "拒绝非歌曲链接",
+      "argv": ["https://open.spotify.com/album/1c8gk2PeTE04A1pIDH9YMk"],
+      "expect": { "exitCode": 2, "file": null, "error": "UNSUPPORTED_RESOURCE" }
+    },
+    {
+      "name": "拒绝近似主机名",
+      "argv": ["https://open.spotify.com.example.org/track/1c8gk2PeTE04A1pIDH9YMk"],
+      "expect": { "exitCode": 2, "file": null, "error": "INVALID_HOST" }
+    },
+    {
+      "name": "曲目 ID 不完整",
+      "argv": ["https://open.spotify.com/track/1c8gk2PeTE04A1pIDH9YM"],
+      "expect": { "exitCode": 2, "file": null, "error": "INVALID_TRACK_ID" }
+    },
+    {
+      "name": "一个命令只能传一条链接",
+      "argv": ["https://open.spotify.com/track/1c8gk2PeTE04A1pIDH9YMk?si=0123456789abcdef", "https://open.spotify.com/track/1c8gk2PeTE04A1pIDH9YMk?si=ExampleShareIdentifier&utm_source=copy-link&sci=spotify%3Acard-config%3AExampleCardConfig12345"],
+      "expect": { "exitCode": 2, "file": null, "error": "TOO_MANY_ARGUMENTS" }
+    },
+    {
+      "name": "不接受选项",
+      "argv": ["--unknown"],
+      "expect": { "exitCode": 2, "file": null, "error": "UNSUPPORTED_OPTION" }
+    },
+    {
+      "name": "无参数时显示用法",
+      "argv": [],
+      "expect": { "exitCode": 2, "file": null, "error": "MISSING_URL", "usage": "ssti URL" }
+    }
+  ],
+  "guiCases": [
+    {
+      "name": "Windows 编辑器用歌曲链接输入框替代素材模拟切换，移除底部整行命令栏及复选框",
+      "action": "inspectLinkInputAndFooter",
+      "expect": {
+        "trackUrlInputCount": 1,
+        "sampleSourceSelector": false,
+        "simulatedSourceSwitch": false,
+        "commandFooter": false,
+        "commandCheckbox": false
+      }
+    },
+    {
+      "name": "输入规范歌曲链接后自动解析并更新预览",
+      "action": "inputTrackUrl",
+      "input": "https://open.spotify.com/track/1c8gk2PeTE04A1pIDH9YMk",
+      "expect": { "autoParsed": true, "previewTrackId": "1c8gk2PeTE04A1pIDH9YMk", "exportEnabled": true }
+    },
+    {
+      "name": "粘贴普通分享链接自动识别同一首歌",
+      "action": "pasteTrackUrl",
+      "input": "https://open.spotify.com/track/1c8gk2PeTE04A1pIDH9YMk?si=0123456789abcdef",
+      "expect": { "autoParsed": true, "previewTrackId": "1c8gk2PeTE04A1pIDH9YMk", "exportEnabled": true }
+    },
+    {
+      "name": "粘贴带卡片引用的分享链接自动识别同一首歌",
+      "action": "pasteTrackUrl",
+      "input": "https://open.spotify.com/track/1c8gk2PeTE04A1pIDH9YMk?si=ExampleShareIdentifier&utm_source=copy-link&sci=spotify%3Acard-config%3AExampleCardConfig12345",
+      "expect": { "autoParsed": true, "previewTrackId": "1c8gk2PeTE04A1pIDH9YMk", "exportEnabled": true }
+    },
+    {
+      "name": "将已预览的歌曲链接改为无效地址后，清除旧预览和文件提示并禁用导出",
+      "initialInput": "https://open.spotify.com/track/1c8gk2PeTE04A1pIDH9YMk",
+      "action": "replaceUrlAfterExport",
+      "input": "https://open.spotify.com/album/1c8gk2PeTE04A1pIDH9YMk",
+      "expect": { "previewTrackId": null, "displayedFile": null, "exportEnabled": false, "file": null }
+    },
+    {
+      "name": "清空输入后旧预览和文件提示消失，不再导出上一首歌",
+      "initialInput": "https://open.spotify.com/track/1c8gk2PeTE04A1pIDH9YMk",
+      "action": "replaceUrlAfterExport",
+      "input": "",
+      "expect": { "previewTrackId": null, "displayedFile": null, "exportEnabled": false, "file": null }
+    },
+    {
+      "name": "本次编辑选择其他候选色，CLI 仍自动选色",
+      "overrides": { "coverFixture": "multipleCandidates" },
+      "action": "selectNonDefaultCandidate",
+      "expect": {
+        "guiPixels": [1080, 1920],
+        "guiBackgroundMatchesSelection": true,
+        "previewMatchesExport": true,
+        "cliProfile": "output"
+      }
+    },
+    {
+      "name": "界面临时选仅卡片，CLI 仍输出整图",
+      "action": "selectCardOnly",
+      "expect": { "guiProfile": "cardOnlyOutput", "previewMatchesExport": true, "cliProfile": "output" }
+    },
+    {
+      "name": "CLI 已保存仅卡片，界面临时换色不改动持久设置",
+      "overrides": { "cli": { "cardOnly": true }, "coverFixture": "multipleCandidates" },
+      "action": "selectNonDefaultCandidate",
+      "expect": { "guiPixels": [1080, 1920], "guiBackgroundMatchesSelection": true, "cliProfile": "cardOnlyOutput" }
+    }
+  ],
+  "androidCases": [
+    {
+      "name": "冷启动与热启动接收外部分享后进入制作页",
+      "action": "ACTION_SEND",
+      "launch": ["onCreate", "onNewIntent"],
+      "mimeType": "text/plain",
+      "EXTRA_TEXT": "https://open.spotify.com/track/1c8gk2PeTE04A1pIDH9YMk?si=0123456789abcdef",
+      "expect": { "destination": "制作", "previewTrackId": "1c8gk2PeTE04A1pIDH9YMk", "autoParsed": true }
+    },
+    {
+      "name": "粘贴链接后自动从封面取色，默认预览整图",
+      "action": "pasteTrackUrl",
+      "input": "https://open.spotify.com/track/1c8gk2PeTE04A1pIDH9YMk",
+      "expect": { "previewTrackId": "1c8gk2PeTE04A1pIDH9YMk", "guiProfile": "output", "recommendedColorSelected": true }
+    },
+    {
+      "name": "在底色弹窗试选其他颜色，取消后恢复已确认的预览",
+      "overrides": { "coverFixture": "multipleCandidates" },
+      "action": "cancelColorDraft",
+      "expect": { "draftSelectionVisible": true, "committedColorUnchanged": true, "previewRestored": true }
+    },
+    {
+      "name": "确认候选色后切到仅卡片，再切回整图恢复同一首歌的选色",
+      "overrides": { "coverFixture": "multipleCandidates" },
+      "action": "applyColorAndToggleCardOnly",
+      "expect": { "cardProfile": "cardOnlyOutput", "paletteHiddenInCardOnly": true, "restoredPixels": [1080, 1920], "restoredConfirmedColor": true }
+    },
+    {
+      "name": "从底部导航进入设置再返回制作，保留编辑状态",
+      "action": "navigate",
+      "route": ["制作", "设置", "制作"],
+      "expect": { "preserved": ["trackUrl", "preview", "cardOnly", "confirmedColor"] }
+    },
+    {
+      "name": "切换莫奈深浅主题时界面跟随，成图不变",
+      "action": "toggleSystemTheme",
+      "expect": { "uiThemeUpdated": true, "confirmedColorUnchanged": true, "exportPixelsUnchanged": true }
+    },
+    {
+      "name": "Android 10 及以上将当前预览保存到相册",
+      "action": "savePng",
+      "profiles": ["output", "cardOnlyOutput"],
+      "expect": { "relativePath": "Pictures/Share2Image", "mimeType": "image/png", "previewMatchesExport": true }
+    },
+    {
+      "name": "分享当前 PNG 时打开系统选择器并提供临时读取权限",
+      "action": "sharePng",
+      "expect": { "chooser": true, "intent": "ACTION_SEND", "mimeType": "image/png", "uriScheme": "content", "temporaryReadGrant": true }
+    },
+    {
+      "name": "解析失败时不保留上一首歌曲的预览，不能保存或分享",
+      "overrides": { "sharePage": "missingTitle" },
+      "action": "inspectExportActions",
+      "expect": { "previewVisible": false, "saveEnabled": false, "shareEnabled": false }
+    },
+    {
+      "name": "窄屏大字体下切换导航方式并弹出键盘，系统栏和键盘不遮挡操作",
+      "action": "inspectWindowInsets",
+      "widthDp": 320,
+      "fontScale": 2,
+      "navigation": ["gesture", "threeButton"],
+      "expect": { "focusedInputVisible": true, "actionsReachable": true, "systemBarOverlap": false, "textClipped": false }
+    }
+  ]
+}

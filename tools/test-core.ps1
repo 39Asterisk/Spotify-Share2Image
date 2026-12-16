@@ -1,0 +1,30 @@
+# 独立验证共享核心。无需安装 Android SDK，联网用例仅在显式传入 -Online 时执行。
+param(
+    [string] $GradleHome = $env:GRADLE_HOME,
+    [switch] $Online,
+    [string] $ReferencePng
+)
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $PSScriptRoot
+
+# Gradle 自带 Kotlin 编译器。在未设置 GRADLE_HOME 的机器上寻找已解压的 9.1 发行包。
+if (-not $GradleHome) {
+    $gradleDir = Get-ChildItem -Path "$HOME/.gradle/wrapper/dists/gradle-9.1.0-bin/*/gradle-9.1.0" -Directory -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $gradleDir) { throw '找不到 Gradle 9.1.0，请传入 -GradleHome 或先使用 Gradle 包装器。' }
+    $GradleHome = $gradleDir.FullName
+}
+$lib = Join-Path $GradleHome 'lib'
+$stdlib = Get-ChildItem -Path "$lib/kotlin-stdlib-*.jar" | Select-Object -First 1
+if (-not $stdlib) { throw 'Gradle 目录下缺少 Kotlin 标准库。' }
+$deps = "$($stdlib.FullName);$root/core/libs/jsoup-1.21.2.jar"
+$output = New-Item -ItemType Directory -Path (Join-Path $root '.build/common') -Force
+$jar = Join-Path $output.FullName 'core-tests.jar'
+
+# 编译和执行分开检查退出码，避免误跑上一次构建留下的测试包。
+java -cp "$lib/*" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-reflect -jvm-target 1.8 -classpath $deps -d $jar "$root/core/src/main/kotlin" "$root/core/src/test/kotlin"
+if ($LASTEXITCODE -ne 0) { throw '共享源码编译失败。' }
+$arguments = @()
+if ($Online) { $arguments += '--online' }
+if ($ReferencePng) { $arguments += (Resolve-Path -LiteralPath $ReferencePng).Path }
+java '-Djava.net.useSystemProxies=true' '-Djava.awt.headless=true' '-Dfile.encoding=UTF-8' -cp "$jar;$deps" app.share2image.core.CoreChecksKt @arguments
+if ($LASTEXITCODE -ne 0) { throw '共享模块测试失败，请查看前面的错误原因。' }

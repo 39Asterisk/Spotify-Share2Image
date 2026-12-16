@@ -1,0 +1,261 @@
+package app.share2image.windows
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.application
+import androidx.compose.ui.window.rememberWindowState
+import app.share2image.core.Geometry
+import java.awt.Dimension
+import java.awt.Window as AwtWindow
+import java.nio.file.Path
+import javax.swing.JFileChooser
+import javax.swing.UIManager
+
+/** Windows 图形入口。文件夹选择器沿用系统样式，编辑区和预览区由 Compose Desktop 绘制。 */
+fun main() {
+    runCatching { UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName()) }
+    application {
+        val icon = remember {
+            Editor::class.java.getResourceAsStream("/share2image.png")?.use {
+                BitmapPainter(bitmap(it.readBytes()))
+            }
+        }
+        Window(
+            onCloseRequest = ::exitApplication, title = "Share2Image", icon = icon,
+            state = rememberWindowState(width = 930.dp, height = 706.dp)
+        ) {
+            LaunchedEffect(window) { window.minimumSize = Dimension(390, 480) }
+            val scope = rememberCoroutineScope()
+            val editor = remember { Editor(scope) }
+            MaterialTheme(colorScheme = desktopScheme(isSystemInDarkTheme())) { Workspace(editor, window) }
+        }
+    }
+}
+
+/** 界面跟随 Windows 深浅模式。成品底图只使用封面取色，不受这里的设置影响。 */
+internal fun desktopScheme(dark: Boolean): ColorScheme = if (dark) {
+    darkColorScheme(
+        primary = Color(0xFF98E7C6), onPrimary = Color(0xFF16342A),
+        primaryContainer = Color(0xFF193E35), surface = Color(0xFF202327),
+        surfaceContainer = Color(0xFF191B20), outlineVariant = Color(0xFF383C42)
+    )
+} else {
+    lightColorScheme(
+        primary = Color(0xFF095D45), onPrimary = Color.White,
+        primaryContainer = Color(0xFFDFF5EB), surface = Color.White,
+        surfaceContainer = Color(0xFFF3F5F7), outlineVariant = Color(0xFFE1E5E9),
+        onSurface = Color(0xFF191F24), onSurfaceVariant = Color(0xFF5C6571)
+    )
+}
+
+/** 宽窗口使用原型的左右布局。窄窗口改成可滚动的单列，所有操作仍然可达。 */
+@Composable
+internal fun Workspace(editor: Editor, owner: AwtWindow?) {
+    var settings by remember { mutableStateOf(false) }
+    var lastFolder by remember { mutableStateOf<Path?>(null) }
+    val save: () -> Unit = {
+        val chooser = JFileChooser(lastFolder?.toFile()).apply {
+            dialogTitle = "选择 PNG 输出文件夹"
+            fileSelectionMode = JFileChooser.DIRECTORIES_ONLY
+            isAcceptAllFileFilterUsed = false
+        }
+        if (chooser.showDialog(owner, "保存到这里") == JFileChooser.APPROVE_OPTION) {
+            val chosen = chooser.selectedFile.toPath()
+            lastFolder = chosen
+            editor.save(chosen)
+        }
+    }
+    Surface(Modifier.fillMaxSize()) {
+        Column {
+            Header { settings = true }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                if (maxWidth < 710.dp) {
+                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                        Tools(editor, Modifier.fillMaxWidth(), save)
+                        Artboard(editor, Modifier.fillMaxWidth().height(440.dp))
+                    }
+                } else {
+                    val toolsWidth = (maxWidth * 0.45f).coerceIn(348.dp, 460.dp)
+                    Row(Modifier.fillMaxSize()) {
+                        Tools(editor, Modifier.width(toolsWidth)
+                            .fillMaxHeight().verticalScroll(rememberScrollState()), save)
+                        VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Artboard(editor, Modifier.weight(1f).fillMaxHeight())
+                    }
+                }
+            }
+        }
+    }
+    if (settings) SettingsDialog { settings = false }
+}
+
+/** 绘制品牌声波图标和设置入口，编辑器不展示命令行参数或开关。 */
+@Composable
+private fun Header(open: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().height(62.dp).padding(horizontal = 24.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            Modifier.size(30.dp).background(colors.primary, RoundedCornerShape(9.dp)),
+            horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            listOf(10, 18, 13).forEach { h ->
+                Box(Modifier.width(3.dp).height(h.dp).background(colors.onPrimary, RoundedCornerShape(3.dp)))
+            }
+        }
+        Spacer(Modifier.width(10.dp))
+        Text("Share2Image", fontWeight = FontWeight.Bold, fontSize = 19.sp)
+        Spacer(Modifier.weight(1f))
+        TextButton(onClick = open) { Text("设置") }
+    }
+}
+
+/** 链接、范围与选色均直接反映当前状态。仅就绪时允许导出。 */
+@Composable
+private fun Tools(editor: Editor, modifier: Modifier, save: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Column(modifier.padding(horizontal = 24.dp, vertical = 22.dp)) {
+        SongSummary(editor)
+        Spacer(Modifier.height(24.dp))
+        Heading("歌曲链接")
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            value = editor.link, onValueChange = editor::edit,
+            modifier = Modifier.fillMaxWidth(), singleLine = true,
+            placeholder = { Text("粘贴 Spotify 歌曲链接", fontSize = 13.sp) },
+            shape = RoundedCornerShape(10.dp), textStyle = MaterialTheme.typography.bodyMedium,
+            trailingIcon = {
+                if (editor.link.isNotEmpty()) {
+                    TextButton(onClick = { editor.edit("") }) { Text("清空", fontSize = 12.sp) }
+                }
+            },
+            colors = OutlinedTextFieldDefaults.colors(
+                unfocusedContainerColor = colors.surfaceContainer,
+                unfocusedBorderColor = colors.outlineVariant
+            )
+        )
+        if (editor.working) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (editor.message.isNotBlank()) {
+            Text(editor.message, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall,
+                color = colors.error)
+            if (editor.canRetry) TextButton(onClick = editor::refresh) { Text("重试") }
+        }
+        Spacer(Modifier.height(22.dp))
+        Heading("导出范围")
+        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            listOf("带底图", "仅卡片").forEachIndexed { index, label ->
+                val active = editor.cardOnly == (index == 1)
+                OutlinedButton(
+                    onClick = { editor.setRange(index == 1) },
+                    modifier = Modifier.weight(1f), shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, if (active) colors.primary else colors.outlineVariant),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = if (active) colors.primaryContainer else colors.surface,
+                        contentColor = if (active) colors.primary else colors.onSurface
+                    )
+                ) { Text(label) }
+            }
+        }
+        Spacer(Modifier.height(20.dp))
+        if (editor.cardOnly) {
+            Caption("保留内卡和圆角，移除四周底图。")
+        } else {
+            PalettePicker(editor)
+        }
+        Spacer(Modifier.height(24.dp))
+        Button(
+            onClick = save, enabled = editor.image != null && !editor.saving,
+            modifier = Modifier.fillMaxWidth().height(46.dp), shape = RoundedCornerShape(10.dp)
+        ) { Text(if (editor.saving) "正在保存…" else "导出 PNG") }
+        Spacer(Modifier.height(8.dp))
+        Caption("请仅导出你有权使用的内容")
+        editor.output?.let { path ->
+            Text("已保存 ${path.fileName}", Modifier.padding(top = 10.dp),
+                color = colors.primary, style = MaterialTheme.typography.bodySmall)
+            TextButton(onClick = { editor.open(true) }) { Text("打开输出目录") }
+        }
+    }
+}
+
+/** 歌名过长时只在编辑器省略。成图使用完整歌名并按可用宽度换行。 */
+@Composable
+private fun SongSummary(editor: Editor) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        val cover = editor.cover
+        Box(Modifier.size(60.dp).clip(RoundedCornerShape(9.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer), contentAlignment = Alignment.Center) {
+            if (cover != null) Image(cover, "专辑封面", Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+            else Text("♫", fontSize = 28.sp, color = MaterialTheme.colorScheme.primary)
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(editor.song?.title ?: if (editor.working) "正在获取歌曲…" else "还未选择歌曲",
+                fontSize = 19.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(editor.song?.artist ?: "粘贴链接以自动识别", fontSize = 13.sp, maxLines = 2,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, overflow = TextOverflow.Ellipsis)
+        }
+        if (editor.song != null) TextButton(onClick = { editor.open(false) }) { Text("Spotify ↗") }
+    }
+}
+
+/** 左侧各组使用同一字阶。 */
+@Composable
+internal fun Heading(text: String) {
+    Text(text, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+}
+
+/** 统一的次级说明和尺寸标注。 */
+@Composable
+internal fun Caption(text: String) {
+    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+/** 框外的点阵只用于预览透明区域，保存文件时不参与任何绘制。 */
+@Composable
+private fun Artboard(editor: Editor, modifier: Modifier) {
+    val colors = MaterialTheme.colorScheme
+    val image = editor.image
+    Box(modifier.background(colors.surfaceContainer)) {
+        Canvas(Modifier.matchParentSize()) {
+            val step = 15.dp.toPx()
+            for (x in 0..(size.width / step).toInt()) {
+                for (y in 0..(size.height / step).toInt()) {
+                    drawCircle(colors.outlineVariant, 0.9.dp.toPx(), Offset((x + 0.5f) * step, (y + 0.5f) * step))
+                }
+            }
+        }
+        Column(Modifier.fillMaxSize().padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Caption("歌曲分享卡")
+                val w = if (editor.cardOnly) Geometry.CARD_WIDTH else Geometry.WIDTH
+                val h = if (editor.cardOnly) Geometry.CARD_HEIGHT else Geometry.HEIGHT
+                Caption("PNG · $w × $h")
+            }
+            Box(Modifier.weight(1f).fillMaxWidth().padding(vertical = 18.dp), contentAlignment = Alignment.Center) {
+                if (image != null) Image(image, "预览", Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                else if (editor.working) CircularProgressIndicator()
+                else Caption(if (editor.link.isBlank()) "粘贴歌曲链接后在这里预览" else "等待有效的歌曲信息")
+            }
+            Caption(if (editor.cardOnly) "仅卡片 · 透明圆角" else "带底图 · 9:16")
+        }
+    }
+}

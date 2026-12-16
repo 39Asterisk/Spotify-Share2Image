@@ -1,0 +1,5 @@
+// Windows 客户端可单独构建，无需配置 Android SDK。
+pluginManagement {
+    repositories { mavenCentral() }
+}
+rootProject.name = 'Share2Image'

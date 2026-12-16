@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- 限制 FileProvider 只能为这个专用缓存子目录中的文件生成分享链接。 -->
+    <cache-path name="images" path="share-images/" />
+</paths>

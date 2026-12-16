@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 进入设置页。这里只定义轮廓，显示色由 Compose 的 MaterialTheme 提供。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:strokeColor="@android:color/white" android:strokeLineCap="round"
+        android:strokeLineJoin="round" android:strokeWidth="1.9"
+        android:pathData="M10,2.6 H14 L14.5,4.7 L16.9,6.1 L19,5.5 L21,9 L19.4,10.6 V13.4 L21,15 L19,18.5 L16.9,17.9 L14.5,19.3 L14,21.4 H10 L9.5,19.3 L7.1,17.9 L5,18.5 L3,15 L4.6,13.4 V10.6 L3,9 L5,5.5 L7.1,6.1 L9.5,4.7 Z M12,8.75 A3.25,3.25 0,1 0,12 15.25 A3.25,3.25 0,1 0,12 8.75" />
+</vector>

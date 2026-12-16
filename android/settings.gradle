@@ -1,0 +1,50 @@
+// Android 工程是一个独立的小应用。用 Android Studio 打开这个目录就可以导入。
+pluginManagement {
+    // 可选的阿里云镜像只在显式设置 -PuseAliyun=true 时启用，平时直接访问官方仓库。
+    repositories {
+        if (providers.gradleProperty('useAliyun').orNull == 'true') {
+            maven {
+                url = uri('https://maven.aliyun.com/repository/google')
+                content {
+                    includeGroupByRegex('com\\.android(\\..*)?')
+                    includeGroupByRegex('androidx\\..*')
+                    includeGroupByRegex('com\\.google\\.testing\\..*')
+                }
+            }
+            maven { url = uri('https://maven.aliyun.com/repository/central') }
+        }
+        google()
+        mavenCentral()
+    }
+
+    // 从插件名直接找到实现包，避免再从第三方 Gradle 插件门户下载转发文件。
+    resolutionStrategy.eachPlugin {
+        if (requested.id.id == 'com.android.application') {
+            useModule("com.android.tools.build:gradle:${requested.version}")
+        } else if (requested.id.id == 'org.jetbrains.kotlin.plugin.compose') {
+            useModule("org.jetbrains.kotlin:compose-compiler-gradle-plugin:${requested.version}")
+        }
+    }
+}
+
+// AndroidX 库由 Google 发布，Kotlin 和协程由 Maven Central 发布。
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        if (providers.gradleProperty('useAliyun').orNull == 'true') {
+            maven {
+                url = uri('https://maven.aliyun.com/repository/google')
+                content {
+                    includeGroupByRegex('com\\.android(\\..*)?')
+                    includeGroupByRegex('androidx\\..*')
+                    includeGroupByRegex('com\\.google\\.testing\\..*')
+                }
+            }
+            maven { url = uri('https://maven.aliyun.com/repository/central') }
+        }
+        google()
+        mavenCentral()
+    }
+}
+
+rootProject.name = 'Share2Image'
