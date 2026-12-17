@@ -23,7 +23,7 @@ import kotlinx.coroutines.CancellationException
 /** 页面只允许打开一个底部弹窗。关闭时 panel 为 null。 */
 private enum class Panel { COLORS, EXPORT }
 
-/** 位图和它的绘制参数要一起传递，否则快速换歌时可能误用上一张图片。 */
+/** 位图和它的绘制参数要一起传递，否则快速更换链接或版式时可能误用上一张图片。 */
 internal data class Preview(
     val request: RenderRequest? = null,
     val bitmap: Bitmap? = null,
@@ -45,7 +45,7 @@ private fun editorColors(dark: Boolean): ColorScheme {
 
 /** 入口只负责主题。作品使用独立的深色局部主题，切换手机明暗模式时，成图保持不变。 */
 @Composable
-internal fun ShareEditor(editor: EditorModel, onOpenSong: (Song) -> Unit, onDarkChanged: (Boolean) -> Unit) {
+internal fun ShareEditor(editor: EditorModel, onOpenItem: (DecodedItem) -> Unit, onDarkChanged: (Boolean) -> Unit) {
     val state = editor.state
     val dark = when (state.appearance) {
         Appearance.SYSTEM -> isSystemInDarkTheme()
@@ -58,7 +58,7 @@ internal fun ShareEditor(editor: EditorModel, onOpenSong: (Song) -> Unit, onDark
     MaterialTheme(colorScheme = darkColorScheme()) {
         val art = artworkStyle()
         MaterialTheme(colorScheme = uiColors) {
-            EditorScreen(editor, state, dark, art, onOpenSong)
+            EditorScreen(editor, state, dark, art, onOpenItem)
         }
     }
 }
@@ -99,13 +99,13 @@ private fun editorPreview(
     style: CardStyle,
     index: Int
 ): Preview {
-    val song = state.song ?: return Preview()
+    val item = state.item ?: return Preview()
     // 有底图时从色块使用的同一套局部主题读取底色，仅卡片时无需等待取色。
     val background = if (state.frame == Frame.FULL) {
         val tint = state.palette.getOrNull(index) ?: return Preview()
         coverColors(tint).primaryContainer.toArgb()
     } else null
-    return previewFor(editor, RenderRequest(song, state.frame, background, style))
+    return previewFor(editor, RenderRequest(item, state.layout, state.frame, background, style))
 }
 
 /** 每组绘制参数拥有自己的异步结果。参数一变旧任务自动取消，旧预览不会短暂变成可导出状态。 */
@@ -117,7 +117,7 @@ private fun previewFor(editor: EditorModel, request: RenderRequest): Preview = k
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: IllegalArgumentException) {
-            Preview(error = failure.message ?: "请检查歌曲信息后重试。")
+            Preview(error = failure.message ?: "请检查分享信息后重试。")
         } catch (_: Exception) {
             Preview(error = "无法绘制预览，请重新加载。")
         } catch (_: OutOfMemoryError) {
@@ -134,10 +134,10 @@ private fun EditorScreen(
     state: EditorState,
     dark: Boolean,
     art: CardStyle,
-    onOpenSong: (Song) -> Unit
+    onOpenItem: (DecodedItem) -> Unit
 ) {
     var settings by rememberSaveable(state.fromShare) { mutableStateOf(false) }
-    var panel by remember(state.generation, state.fromShare, state.frame) { mutableStateOf<Panel?>(null) }
+    var panel by remember(state.generation, state.fromShare, state.frame, state.layout) { mutableStateOf<Panel?>(null) }
     var trial by remember(state.generation) { mutableIntStateOf(0) }
     val index = if (panel == Panel.COLORS) trial else state.appliedIndex
     val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
@@ -192,13 +192,14 @@ private fun EditorScreen(
         // 系统栏所占空间只扣一次，键盘弹起时再让剩余区域可以滚动。
         val area = Modifier.fillMaxSize().padding(innerPadding)
             .consumeWindowInsets(innerPadding).imePadding()
-        val preview = editorPreview(editor, state, art, index)
+        // 失败后即使绘图参数没变，点击重试也要丢弃旧错误并重新启动预览协程。
+        val preview = key(state.renderAttempt) { editorPreview(editor, state, art, index) }
         val ready = preview.bitmap != null && !state.exporting
         if (settings) {
             ThemeSettings(area, state.appearance, editor::changeAppearance)
         } else {
             MakePage(
-                area, editScroll, state, preview, ready, editor, onOpenSong,
+                area, editScroll, state, preview, ready, editor, onOpenItem,
                 onColors = {
                     focus.clearFocus()
                     trial = state.appliedIndex
@@ -212,7 +213,7 @@ private fun EditorScreen(
         }
         if (panel == Panel.EXPORT && ready && preview.request != null) {
             ExportSheet(
-                frame = state.frame,
+                request = preview.request,
                 onCancel = { panel = null },
                 onPick = { destination ->
                     panel = null

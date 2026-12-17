@@ -1,7 +1,10 @@
 package app.share2image.windows
 
+import app.share2image.core.CardLayout
+import app.share2image.core.ShareItem
 import app.share2image.core.Spotify
-import app.share2image.core.Track
+import app.share2image.core.SpotifyLink
+import app.share2image.core.layoutFor
 import java.io.PrintStream
 import java.nio.file.Path
 import kotlin.system.exitProcess
@@ -15,32 +18,45 @@ private fun writeLine(stream: PrintStream, line: String) {
     }
 }
 
+/** 只允许一个完整网址。歌单可在网址前指定版式，其他资源及未知选项在联网前拒绝。 */
+private fun parseArguments(args: Array<String>): Pair<SpotifyLink, CardLayout?> {
+    val layout = when {
+        args.size == 1 -> null
+        args.size == 2 && args[0] == "--cover" -> CardLayout.COVER
+        args.size == 2 && args[0] == "--list" -> CardLayout.LIST
+        else -> throw IllegalArgumentException("请提供一条 Spotify 链接，歌单可选 --list 或 --cover。")
+    }
+    val link = Spotify.parseUrl(args.last().trim())
+    require(layout == null || link is SpotifyLink.Playlist) { "只有歌单可以指定导出版式。" }
+    return link to layout
+}
+
 /** 命令行不启动界面。把查询和输出位置作为参数传入，便于离线测试三个退出码。 */
 fun runCli(
     args: Array<String>,
     folder: Path = Path.of(""),
     settings: CliSettings = CliSettings(),
-    resolve: (String) -> Track = Spotify::resolve,
+    resolve: ((SpotifyLink) -> ShareItem)? = null,
     output: (String) -> Unit = { writeLine(System.out, it) },
     error: (String) -> Unit = { writeLine(System.err, it) }
 ): Int {
-    // 命令行只收单个完整 URL，避免把附加文字当成合法参数。
-    val id = try {
-        val url = args.singleOrNull()?.trim().orEmpty()
-        require(url.startsWith("https://", ignoreCase = true) && url.none { it.isWhitespace() }) {
-            "请提供一条完整的 Spotify 歌曲链接。"
-        }
-        Spotify.parse(url)
+    val (link, requested) = try {
+        parseArguments(args)
     } catch (e: IllegalArgumentException) {
-        error("用法：ssti URL。" + failureText(e))
+        error("用法：ssti [--list | --cover] URL。" + failureText(e))
         return 2
     }
     return try {
         val onlyCard = settings.cardOnly()
-        val track = resolve(id)
-        require(track.id == id) { "返回的歌曲与输入链接不一致。" }
-        val art = Artwork(track)
-        val result = savePng(folder, id, art.png(if (onlyCard) null else 0))
+        // 测试可注入离线数据。实际使用 --cover 时不必等待列表中最多五张可选图片。
+        val item = resolve?.invoke(link) ?: Spotify.load(link, includeThumbnails = requested != CardLayout.COVER)
+        require(item.link.url == link.url) { "返回的内容与输入链接不一致。" }
+        val fallback = item.listUnavailable && requested != CardLayout.COVER
+        val layout = layoutFor(link, requested, item.tracks.isNotEmpty())
+        val png = Artwork(item).png(if (onlyCard) null else 0, layout)
+        val result = savePng(folder, link, png)
+        // 标准输出只保留绝对路径，便于脚本直接读取。自动回退的说明写入标准错误流。
+        if (fallback) error("未能获取歌单曲目，已导出封面卡片。")
         output(result.toString())
         0
     } catch (e: Exception) {

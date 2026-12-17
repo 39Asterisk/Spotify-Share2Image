@@ -19,8 +19,10 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import app.share2image.core.CardLayout
+import app.share2image.core.SpotifyLink
 
-/** 制作页按操作顺序排列输入、预览、范围和导出。输入框与系统分享共用一套链接解析逻辑。 */
+/** 制作页依次显示输入、预览、歌单版式、范围和导出。输入框与系统分享共用一套链接解析逻辑。 */
 @Composable
 internal fun MakePage(
     modifier: Modifier,
@@ -29,7 +31,7 @@ internal fun MakePage(
     preview: Preview,
     ready: Boolean,
     editor: EditorModel,
-    onOpenSong: (Song) -> Unit,
+    onOpenItem: (DecodedItem) -> Unit,
     onColors: () -> Unit,
     onExport: () -> Unit
 ) {
@@ -46,18 +48,44 @@ internal fun MakePage(
             textStyle = MaterialTheme.typography.bodyLarge,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
-            label = { Text("歌曲链接", style = MaterialTheme.typography.bodyMedium) },
+            label = { Text("Spotify 分享链接", style = MaterialTheme.typography.bodyMedium) },
             leadingIcon = { Icon(painterResource(R.drawable.ic_link), null) },
             trailingIcon = {
                 if (state.link.isNotEmpty()) {
                     IconButton(onClick = { editor.changeLink("") }) {
-                        Icon(painterResource(R.drawable.ic_clear), "清空歌曲链接")
+                        Icon(painterResource(R.drawable.ic_clear), "清空链接")
                     }
                 }
             },
             isError = state.inputError != null
         )
-        PreviewCard(state, preview, onOpenSong, onRetry = editor::retry)
+        PreviewCard(state, preview, onOpenItem, onRetry = { editor.retry(state.generation) })
+
+        // 歌曲和专辑无需额外选择。两个歌单版式复用同一份封面与曲目信息。
+        if (state.resource is SpotifyLink.Playlist) {
+            val missingRows = state.item?.tracks?.isEmpty() == true
+            Text("导出版式", style = MaterialTheme.typography.titleSmall)
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                val layouts = listOf(CardLayout.LIST, CardLayout.COVER)
+                layouts.forEachIndexed { i, layout ->
+                    SegmentedButton(
+                        selected = state.layout == layout,
+                        enabled = !missingRows || layout == CardLayout.COVER,
+                        onClick = {
+                            focus.clearFocus()
+                            editor.changeLayout(layout)
+                        },
+                        shape = SegmentedButtonDefaults.itemShape(i, layouts.size),
+                        label = { Text(layout.label, style = MaterialTheme.typography.labelLarge) }
+                    )
+                }
+            }
+            if (missingRows) {
+                Text("未获取到可展示的曲目，已使用封面卡片。", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Text("导出范围", style = MaterialTheme.typography.titleSmall)
+        }
 
         // 「仅卡片」不需要底图。切换范围只重新绘制，不重新发起网络请求。
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
@@ -77,9 +105,9 @@ internal fun MakePage(
     }
 }
 
-/** 等比预览完整图。未就绪时只显示加载、错误或输入提示，防止上一首歌的图片误导用户。 */
+/** 等比预览成图。未就绪时只显示加载、错误或输入提示，防止上一条链接的图片误导用户。 */
 @Composable
-private fun PreviewCard(state: EditorState, preview: Preview, onOpenSong: (Song) -> Unit, onRetry: () -> Unit) {
+private fun PreviewCard(state: EditorState, preview: Preview, onOpenItem: (DecodedItem) -> Unit, onRetry: () -> Unit) {
     val busy = state.fetching || state.extracting || preview.drawing
     val problem = state.inputError ?: state.fetchError ?: state.paletteError ?: preview.error
     ElevatedCard(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge) {
@@ -89,17 +117,17 @@ private fun PreviewCard(state: EditorState, preview: Preview, onOpenSong: (Song)
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             val image = preview.bitmap
-            val song = state.song
-            if (image != null && song != null) {
+            val item = state.item
+            if (image != null && item != null) {
                 Image(
                     bitmap = image.asImageBitmap(),
-                    contentDescription = "${song.title} · ${song.artist} 的歌曲分享卡",
+                    contentDescription = "${item.link.label} · ${item.title} · ${item.subtitle}",
                     modifier = Modifier.fillMaxWidth().height(292.dp),
                     contentScale = ContentScale.Fit
                 )
-                Text("PNG · ${state.frame.dimensions}", style = MaterialTheme.typography.labelMedium,
+                Text("${item.link.label} · PNG · ${state.frame.dimensions(state.layout)}", style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
-                TextButton(onClick = { onOpenSong(song) }) {
+                TextButton(onClick = { onOpenItem(item) }) {
                     Icon(painterResource(R.drawable.ic_link), null, Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Text("在 Spotify 打开", style = MaterialTheme.typography.labelLarge)
@@ -114,7 +142,7 @@ private fun PreviewCard(state: EditorState, preview: Preview, onOpenSong: (Song)
                         busy -> {
                             LinearProgressIndicator(Modifier.fillMaxWidth())
                             val action = when {
-                                state.fetching -> "正在加载曲目与封面…"
+                                state.fetching -> "正在加载${state.resource?.label.orEmpty()}与封面…"
                                 state.extracting -> "正在从封面取色…"
                                 else -> "正在生成分享图…"
                             }
@@ -123,7 +151,7 @@ private fun PreviewCard(state: EditorState, preview: Preview, onOpenSong: (Song)
                         problem != null -> {
                             Text(problem, style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.error)
-                            if (state.id != null) {
+                            if (state.resource != null) {
                                 FilledTonalButton(onClick = onRetry) {
                                     Text("重试", style = MaterialTheme.typography.labelLarge)
                                 }
@@ -132,7 +160,7 @@ private fun PreviewCard(state: EditorState, preview: Preview, onOpenSong: (Song)
                         else -> {
                             Icon(painterResource(R.drawable.ic_create), null, Modifier.size(48.dp),
                                 tint = MaterialTheme.colorScheme.primary)
-                            Text("粘贴 Spotify 歌曲链接", style = MaterialTheme.typography.titleMedium)
+                            Text("粘贴歌曲、专辑或歌单链接", style = MaterialTheme.typography.titleMedium)
                             Text("也可以从 Spotify 分享到本应用", style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }

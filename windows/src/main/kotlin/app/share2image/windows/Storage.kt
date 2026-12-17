@@ -1,7 +1,10 @@
 package app.share2image.windows
 
+import app.share2image.core.SpotifyLink
 import java.io.IOException
+import java.nio.charset.CharacterCodingException
 import java.nio.file.AccessDeniedException
+import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
 import java.nio.file.NoSuchFileException
@@ -20,14 +23,14 @@ private fun publish(directory: Path, bytes: ByteArray, commit: (Path) -> Path): 
     }
 }
 
-/** 只把通过校验的曲目 ID 写进文件名。重名时继续编号，即使同时开了多个进程也不会覆盖。 */
-fun savePng(folder: Path, id: String, png: ByteArray): Path {
-    require(id.matches(Regex("[a-zA-Z0-9]{22}"))) { "歌曲编号不合法，无法创建文件。" }
+/** 只使用 SpotifyLink 已校验的 ID 和固定类型后缀。重名时继续编号，避免覆盖已有图片。 */
+fun savePng(folder: Path, link: SpotifyLink, png: ByteArray): Path {
+    val name = "${link.id}.${link.fileTag}"
     val directory = folder.toAbsolutePath().normalize()
     return publish(directory, png) { part ->
         for (number in 1..10000) {
             val suffix = if (number == 1) "" else "-$number"
-            val target = directory.resolve("$id.song$suffix.png")
+            val target = directory.resolve("$name$suffix.png")
             try {
                 // 不传 REPLACE_EXISTING 或 ATOMIC_MOVE，确保已有成品永远不会被替换。
                 return@publish Files.move(part, target)
@@ -40,8 +43,13 @@ fun savePng(folder: Path, id: String, png: ByteArray): Path {
 }
 
 /** 编辑器临时选色不写入磁盘。这个文件只管理由用户明确保存的命令行设置。 */
-class CliSettings(private val path: Path = defaultFile()) {
+class CliSettings(path: Path = defaultFile()) {
+    private val path = path.toAbsolutePath().normalize()
+
     companion object {
+        // 正常设置只有一行。为手动注释留出空间，同时防止误读很大的文件。
+        private const val MAX_SETTINGS_BYTES = 64 * 1024
+
         /** Windows 使用当前用户的本地应用数据目录。测试时可通过构造参数注入临时路径。 */
         private fun defaultFile(): Path {
             val home = System.getenv("LOCALAPPDATA")?.takeIf { it.isNotBlank() }
@@ -50,23 +58,43 @@ class CliSettings(private val path: Path = defaultFile()) {
         }
     }
 
-    /** 首次启动没有配置文件时使用带底图模式。损坏的文件不静默回退到其他尺寸。 */
-    fun cardOnly(): Boolean {
-        val values = Properties()
-        try {
-            Files.newBufferedReader(path).use { values.load(it) }
-        } catch (_: NoSuchFileException) {
-            return false
-        }
-        return values.getProperty("cli.cardOnly", "false").trim().toBooleanStrictOrNull()
-            ?: throw IOException("cli.cardOnly 的值无效，请在设置中重新保存。")
+    /** 同名目录可能存放用户资料。即使它目前是空的，保存设置时也不能替换它。 */
+    private fun checkLocation() {
+        if (Files.isDirectory(path)) throw IOException("命令行设置路径是文件夹，请先检查 $path。")
     }
 
-    /** 确认写完后才替换旧设置，避免程序意外关闭时留下半个文件。 */
+    /** 只有缺少设置文件时才默认带底图。损坏、超限或编码错误都应在联网前提示用户。 */
+    fun cardOnly(): Boolean {
+        checkLocation()
+        val values = Properties()
+        try {
+            // 直接限制读取量，文件在读取期间继续增长也不会超出预算。多读一字节用来判断超限。
+            val bytes = Files.newInputStream(path).use { it.readNBytes(MAX_SETTINGS_BYTES + 1) }
+            if (bytes.size > MAX_SETTINGS_BYTES) throw IOException("命令行设置超过 64 KiB，请在设置中重新保存。")
+            val text = bytes.decodeToString(throwOnInvalidSequence = true).removePrefix("\uFEFF")
+            values.load(text.reader())
+        } catch (_: NoSuchFileException) {
+            return false
+        } catch (e: CharacterCodingException) {
+            throw IOException("命令行设置不是有效的 UTF-8 文本，请在设置中重新保存。", e)
+        } catch (e: IllegalArgumentException) {
+            throw IOException("命令行设置的转义字符无效，请在设置中重新保存。", e)
+        }
+        return values.getProperty("cli.cardOnly")?.trim()?.toBooleanStrictOrNull()
+            ?: throw IOException("命令行设置缺少 cli.cardOnly 或值无效，请在设置中重新保存。")
+    }
+
+    /** 先写同目录临时文件，再一次性替换设置。并发运行的 ssti 可以读到完整的新设置或旧设置。 */
     fun save(cardOnly: Boolean) {
+        checkLocation()
         Files.createDirectories(path.parent)
         publish(path.parent, "cli.cardOnly=$cardOnly\n".toByteArray()) { part ->
-            Files.move(part, path, StandardCopyOption.REPLACE_EXISTING)
+            try {
+                Files.move(part, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            } catch (e: AtomicMoveNotSupportedException) {
+                // 普通替换在 Windows 上可能先删掉旧文件。无法一次性替换时保留原设置。
+                throw IOException("当前目录不支持安全替换设置文件，原设置已保留。", e)
+            }
         }
     }
 }

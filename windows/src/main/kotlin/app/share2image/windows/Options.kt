@@ -21,7 +21,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** 使用当前歌曲的真实候选色。圆环和对勾同时标出选中项，色值也以文字显示。 */
+/** 使用当前分享封面的候选色。圆环和对勾同时标出选中项，色值也以文字显示。 */
 @Composable
 internal fun PalettePicker(editor: Editor) {
     val chosen = editor.palette.getOrNull(editor.selected)

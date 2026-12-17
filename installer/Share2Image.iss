@@ -2,7 +2,9 @@
 [Setup]
 AppId={{98C075AE-B15F-4772-9B16-1C848CC7B762}
 AppName=Share2Image
-AppVersion=0.1.0
+AppVersion=0.1.1
+VersionInfoVersion=0.1.1.0
+VersionInfoProductVersion=0.1.1.0
 DefaultDirName={localappdata}\Programs\Share2Image
 UsePreviousAppDir=no
 DisableDirPage=yes
@@ -30,7 +32,8 @@ Name: "desktopicon"; Description: "创建桌面快捷方式"; Flags: unchecked
 Name: "addpath"; Description: "将 ssti 命令添加到当前用户的 PATH（新开终端生效）"
 
 [Files]
-Source: "..\dist\windows\Share2Image\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+; 打包脚本从构建清单生成逐个文件的来源与安装路径，避免夹带试用时留下的图片等文件。
+#include ImageFiles
 Source: "..\licenses\*"; DestDir: "{app}\licenses"; Flags: ignoreversion recursesubdirs
 
 [Icons]

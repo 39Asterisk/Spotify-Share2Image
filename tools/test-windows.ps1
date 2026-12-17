@@ -1,7 +1,7 @@
 #Requires -Version 7.0
 <#
 .SYNOPSIS
-    用真正的 ssti.exe 检查命令行、退出码和文件保存。传 -Online 后还会下载两次示例封面。
+    用真正的 ssti.exe 检查命令行、退出码和文件保存。传 -Online 后还会导出歌曲、专辑和歌单。
 .DESCRIPTION
     每次测试都在新的临时目录中运行。只有子进程看到测试设置，不改当前用户 PATH 或个人配置。
 #>
@@ -66,11 +66,15 @@ function Assert-ShareImagePng([string] $file, [int] $width, [int] $height) {
     }
 }
 
-# 用法错误、误传两个网址、非歌曲资源、仿冒域名均应在联网之前被拒绝。
+# 用法错误、误传两个网址、版式不适用、仿冒域名均应在联网之前被拒绝。
 [void](Invoke-ShareImageCase @() 2)
 [void](Invoke-ShareImageCase @('-s', $url) 2)
 [void](Invoke-ShareImageCase @($url, $url) 2)
-[void](Invoke-ShareImageCase @($url.Replace('/track/', '/album/')) 2)
+[void](Invoke-ShareImageCase @("$url>junk") 2)
+[void](Invoke-ShareImageCase @(($url + '?si=a' + $url)) 2)
+[void](Invoke-ShareImageCase @($url.Replace('/track/', '/artist/')) 2)
+[void](Invoke-ShareImageCase @('--cover', $url) 2)
+[void](Invoke-ShareImageCase @('--list', $url.Replace('/track/', '/album/')) 2)
 [void](Invoke-ShareImageCase @($url.Replace('.com/', '.com.example.org/')) 2)
 if (Get-ChildItem -LiteralPath $folder -Filter '*.png') { throw '非法输入不应生成输出文件。' }
 Write-Output '无参数、旧选项、多参数、错误资源和错误域名均已被拒绝。'
@@ -88,9 +92,36 @@ if ($Online) {
     if ($second -ne (Join-Path $folder "$track.song-2.png")) { throw "重名处理错误 $second" }
     Assert-ShareImagePng $second 954 1296
     if ($before -ne (Get-FileHash -LiteralPath $first).Hash) { throw '原来的图片被修改了。' }
+
+    # 恢复带底图，专辑固定竖版，歌单默认方形。切换歌单版式不改变命令行偏好的导出范围。
+    Set-Content -LiteralPath $settings -Value 'cli.cardOnly=false' -Encoding utf8NoBOM
+    $album = '7D2XQNI2pQylrjDB1jsB8J'
+    $playlist = '37i9dQZF1DXcBWIGoYBM5M'
+    $playlistUrl = "https://open.spotify.com/playlist/$playlist"
+    $albumFile = Invoke-ShareImageCase @("https://open.spotify.com/album/$album") 0
+    if ($albumFile -ne (Join-Path $folder "$album.album.png")) { throw "专辑文件名错误 $albumFile" }
+    Assert-ShareImagePng $albumFile 1080 1920
+    $square = Invoke-ShareImageCase @($playlistUrl) 0
+    if ($square -ne (Join-Path $folder "$playlist.playlist.png")) { throw "歌单文件名错误 $square" }
+    Assert-ShareImagePng $square 1080 1080
+    $portrait = Invoke-ShareImageCase @('--cover', $playlistUrl) 0
+    if ($portrait -ne (Join-Path $folder "$playlist.playlist-2.png")) { throw "歌单重名处理错误 $portrait" }
+    Assert-ShareImagePng $portrait 1080 1920
+    Set-Content -LiteralPath $settings -Value 'cli.cardOnly=true' -Encoding utf8NoBOM
+    $innerList = Invoke-ShareImageCase @('--list', $playlistUrl) 0
+    if ($innerList -ne (Join-Path $folder "$playlist.playlist-3.png")) { throw "列表内卡重名处理错误 $innerList" }
+    Assert-ShareImagePng $innerList 1000 1000
 }
 # 用户配置损坏时不能悄悄生成错误尺寸。仅修改测试进程独立目录中的假设置。
-Set-Content -LiteralPath $settings -Value 'cli.cardOnly=invalid' -Encoding utf8NoBOM
-[void](Invoke-ShareImageCase @($url) 1)
+foreach ($content in 'cli.cardOnly=invalid', 'cli.cardOnl=true', '') {
+    Set-Content -LiteralPath $settings -Value $content -Encoding utf8NoBOM -NoNewline
+    [void](Invoke-ShareImageCase @($url) 1)
+}
+# 解析必须在读取设置之前完成。即使配置损坏，两条紧挨的网址也应按参数错误退出。
+foreach ($separator in ',', '，') {
+    $combined = "$url" + '?si=a' + $separator + "$url" + '?si=b'
+    [void](Invoke-ShareImageCase @($combined) 2)
+}
+if (!$Online -and (Get-ChildItem -LiteralPath $folder -Filter '*.png')) { throw '无效配置不应生成图片。' }
 if (Get-ChildItem -LiteralPath $folder -Filter '*.part') { throw '工作目录中仍有未完成的图片。' }
-Write-Output '配置异常正确返回 1，没有留下临时图片。'
+Write-Output '配置空白、缺键或值无效均返回 1，逗号分隔的双链接返回 2，没有留下临时图片。'

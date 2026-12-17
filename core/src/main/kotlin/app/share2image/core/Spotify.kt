@@ -1,28 +1,50 @@
 package app.share2image.core
 
-import org.jsoup.Jsoup
 import java.io.IOException
 import java.net.URI
 
 /** 只保存生成一张歌曲卡需要的数据。cover 是还没解码的封面文件，交给平台绘图库处理。 */
 data class Track(val id: String, val title: String, val artist: String, val cover: ByteArray)
 
-/** 三个入口都从这里解析歌曲，确保窗口和命令行对同一条链接的理解一致。 */
+/** 图形界面、系统分享和命令行共用解析入口，资源类型由路径决定。 */
 object Spotify {
-    // 前面不能紧挨域名或路径字符，避免把其他网址的一部分误判为歌曲链接。
-    private val address = Regex("""(?<![A-Za-z0-9./@_-])https://[^\s<>"“”]+""", RegexOption.IGNORE_CASE)
-    private val trackPath = Regex("""/(?:intl-[a-zA-Z]{2}/)?track/([A-Za-z0-9]{22})/?""")
-    private val trackId = Regex("[A-Za-z0-9]{22}")
+    // 输入框和系统分享先按同一上限拒绝过长内容，避免把整段文本传入排版和状态保存。
+    const val MAX_INPUT_LENGTH = 8192
+    // 第二条网址可能紧跟在查询参数最后一个字母后，不应该依赖分隔符来发现它。
+    private val addressStart = Regex("""https?://""", RegexOption.IGNORE_CASE)
+    private val addressEnd = Regex("""[\s<>"“”]""")
+    private val resourcePath = Regex("""/(?:intl-[a-zA-Z]{2}/)?([a-z]+)/([^/]+)/?""")
 
-    /** 接受一个网址或一段分享文字，返回区分大小写的歌曲 ID。无效输入抛出可直接显示的提示。 */
+    /** 兼容只需要单曲 ID 的调用方，拒绝把专辑或歌单 ID 当成歌曲。 */
     fun parse(text: String): String {
-        require(text.length <= 8192) { "分享内容过长，请只粘贴歌曲链接。" }
-        val links = address.findAll(text).take(2).toList()
-        require(links.isNotEmpty()) { "请输入以 https://open.spotify.com/track/ 开头的歌曲链接。" }
-        require(links.size == 1) { "一次只能处理一条歌曲链接。" }
-        val link = links.single()
+        val link = parseLink(text)
+        require(link is SpotifyLink.Track) { "这里需要一条歌曲链接。" }
+        return link.id
+    }
+
+    /** 从分享文案提取一条网址，允许中文标点。命令行和网页标签应直接使用 parseUrl。 */
+    fun parseLink(text: String): SpotifyLink {
+        require(text.length <= MAX_INPUT_LENGTH) { "分享内容过长，请只粘贴一条 Spotify 链接。" }
+        val start = addressStart.find(text)
+            ?: throw IllegalArgumentException("请输入以 https://open.spotify.com/ 开头的链接。")
+        val previous = text.getOrNull(start.range.first - 1)
+        // 中文分享文案可以紧贴网址，英文单词或其他路径中间的 https 则不作为链接起点。
+        require(previous == null || previous.code > 127 || (!previous.isLetterOrDigit() && previous !in "./@_-")) {
+            "请粘贴完整的 Spotify 链接。"
+        }
+        require(start.next() == null) { "一次只能处理一条分享链接。" }
+        val end = addressEnd.find(text, start.range.last + 1)?.range?.first ?: text.length
         // 分享文案可能在网址后面加句号或右括号。只去掉末尾标点，绝不修改 ID 内部字符。
-        val raw = link.value.trimEnd('.', ',', '。', '，', '！', '!', ')', '）', ']', '】', '»', '’', '\'')
+        val raw = text.substring(start.range.first, end)
+            .trimEnd('.', ',', '。', '，', '！', '!', ')', '）', ']', '】', '»', '’', '\'')
+        return parseUrl(raw)
+    }
+
+    /** 按完整 HTTPS 网址解析，不能把前后夹杂的文字、第二个网址当成有效地址的一部分。 */
+    fun parseUrl(raw: String): SpotifyLink {
+        require(raw.length <= MAX_INPUT_LENGTH) { "Spotify 链接过长，请重新复制。" }
+        require(raw.startsWith("https://", ignoreCase = true)) { "请使用完整的 Spotify HTTPS 链接。" }
+        require(addressStart.find(raw, "https://".length) == null) { "一次只能处理一条分享链接。" }
         val uri = try {
             URI(raw)
         } catch (problem: java.net.URISyntaxException) {
@@ -30,18 +52,37 @@ object Spotify {
         }
         require(uri.host.equals("open.spotify.com", ignoreCase = true) &&
             uri.rawUserInfo == null && uri.port in listOf(-1, 443)) {
-            "请使用 open.spotify.com 的歌曲链接。"
+            "请使用 open.spotify.com 的分享链接。"
         }
         // 只读取路径。si、sci 等查询参数不参与识别，也不会被发送到服务器。
-        return trackPath.matchEntire(uri.rawPath.orEmpty())?.groupValues?.get(1)
-            ?: throw IllegalArgumentException("需要完整的 22 位歌曲 ID，暂不支持专辑、歌单或短链接。")
+        val (kind, id) = resourcePath.matchEntire(uri.rawPath.orEmpty())?.destructured
+            ?: throw IllegalArgumentException("无法识别分享路径，请复制完整的 Spotify 链接。")
+        return when (kind) {
+            "track" -> SpotifyLink.Track(id)
+            "album" -> SpotifyLink.Album(id)
+            "playlist" -> SpotifyLink.Playlist(id)
+            else -> throw IllegalArgumentException("不支持此类 Spotify 链接。")
+        }
+    }
+
+    /** 编辑器需要随时切换版式，因此默认连同列表小图一起加载。 */
+    @Throws(IOException::class)
+    fun load(link: SpotifyLink): ShareItem = load(link, includeThumbnails = true)
+
+    /** 命令行明确选择歌单封面时，可以跳过不参与成图的头像和行封面下载。 */
+    @Throws(IOException::class)
+    internal fun load(link: SpotifyLink, includeThumbnails: Boolean): ShareItem = when (link) {
+        is SpotifyLink.Track -> TrackLoader(PublicHttp).load(link).let {
+            ShareItem(link, it.title, it.artist, it.cover)
+        }
+        is SpotifyLink.Album -> AlbumLoader(PublicHttp).load(link)
+        is SpotifyLink.Playlist -> PlaylistLoader(PublicHttp, includeThumbnails).load(link)
     }
 
     /** 根据已经校验过的歌曲 ID 加载公开分享信息和图片。这是阻塞操作，不能在界面线程调用。 */
     @Throws(IOException::class)
     fun resolve(id: String): Track {
-        require(trackId.matches(id)) { "歌曲 ID 不合法，请重新复制链接。" }
-        return TrackLoader(PublicHttp).load(id)
+        return TrackLoader(PublicHttp).load(SpotifyLink.Track(id))
     }
 }
 
@@ -55,46 +96,12 @@ internal interface TrackSource {
 }
 
 /** 集中处理公开的网页分享标签。改版后只需在此处适配，两个客户端不必各自修改。 */
-internal class TrackLoader(private val source: TrackSource) {
+internal class TrackLoader(private val source: TrackSource) : SpotifyLoader<SpotifyLink.Track, Track> {
     /** 校验歌曲身份，再查找标题、艺人和封面。任何必需字段缺失都不能用上一首歌补齐。 */
-    fun load(id: String): Track {
-        val document = Jsoup.parse(source.readPage(id))
-        val metadata = document.select("meta[content]").groupBy {
-            it.attr("property").ifBlank { it.attr("name") }.lowercase()
-        }
-
-        /** 同一标签可能出现多次，例如合作曲会有多位艺人。保留网页给出的先后顺序。 */
-        fun values(key: String): List<String> = metadata[key].orEmpty()
-            .map { it.attr("content").trim() }.filter { it.isNotEmpty() }.distinct()
-
-        /** 按字段优先级读取第一个非空值，避免向界面传入 null。 */
-        fun first(vararg keys: String): String =
-            keys.firstNotNullOfOrNull { values(it).firstOrNull() }.orEmpty()
-
-        // 如果分享页明确给出了另一首歌的地址，宁可报错，也不把错误封面写入文件。
-        val canonical = first("og:url")
-        if (canonical.isNotEmpty()) {
-            val actualId = try {
-                Spotify.parse(canonical)
-            } catch (_: IllegalArgumentException) {
-                null
-            }
-            if (actualId != id) throw IOException("分享页与输入的歌曲不一致，已停止导出。")
-        }
-        val title = first("og:title", "twitter:title")
-        val artist = values("music:musician_description").joinToString(", ").ifBlank {
-            // 有些地区只返回「艺人 · 专辑 · 类型 · 年份」。没有分隔符时不猜测艺人。
-            first("og:description", "twitter:description").substringBefore(" · ", "").trim()
-        }
-        if (title.isBlank() || artist.isBlank()) {
-            throw IOException("分享页缺少歌名或艺人。请确认歌曲可公开访问，或稍后重试。")
-        }
-        if (title.length > 1024 || artist.length > 1024) {
-            throw IOException("曲目信息过长，无法安全排版。")
-        }
-        val coverUrl = first("og:image:secure_url", "og:image", "twitter:image")
-        if (coverUrl.isBlank()) throw IOException("分享页没有提供专辑封面。")
-        val cover = source.readCover(PublicHttp.coverUri(coverUrl))
-        return Track(id, title, artist, cover)
+    override fun load(link: SpotifyLink.Track): Track {
+        val page = SharePage(source.readPage(link.id), link)
+        val artist = page.artistFromTags()
+        if (artist.isBlank() || artist.length > 1024) throw IOException("分享页缺少可用的歌曲艺人。")
+        return Track(link.id, page.title, artist, source.readCover(page.coverUrl))
     }
 }

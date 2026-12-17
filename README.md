@@ -5,73 +5,85 @@
 <h1 align="center">Spotify-Share2Image</h1>
 
 <p align="center">
-  把一条 Spotify 歌曲链接变成一张 PNG 分享卡。<br>
-  <strong>Windows 10 / 11 x64 · Android 10+ · v0.1.0 测试版</strong>
+  把 Spotify 歌曲、专辑或歌单链接变成 PNG 分享卡。<br>
+  <strong>v0.1.1 测试版 · Windows 10 / 11 x64 · Android 10+</strong>
 </p>
 
 <p align="center">
-  <a href="https://github.com/39Asterisk/Spotify-Share2Image/releases/tag/v0.1.0">下载 v0.1.0 预发布版</a> ·
+  <a href="https://github.com/39Asterisk/Spotify-Share2Image/releases/tag/v0.1.1">下载 v0.1.1 测试版</a> ·
   <a href="#快速开始">快速开始</a> ·
   <a href="#windows-命令行">命令行</a> ·
   <a href="#从源码构建">从源码构建</a> ·
   <a href="#引用项目与致谢">引用项目与致谢</a>
 </p>
 
-粘贴歌曲链接，Share2Image 会读取歌名、艺人和专辑封面，从封面中提取最多 6 个底色。你可以直接使用推荐配色，换一个喜欢的颜色，或去掉底图，只保留卡片。整个过程无需登录 Spotify 或配置 API 密钥。
+粘贴一条链接，Share2Image 会自动识别分享内容，从封面中提取最多 6 个底色。可以使用推荐配色、自己选色，或去掉底图，只保留卡片。整个过程无需登录 Spotify 或配置 API 密钥。
 
 <p align="center">
-  <img src="docs/images/windows-editor.png" width="740" alt="Windows 编辑器，左侧可粘贴歌曲链接、切换导出范围和选择封面色，右侧实时预览分享卡">
+  <img src="docs/images/windows-playlist.png" width="740" alt="Windows 编辑器，左侧可切换歌单版式、导出范围和封面色，右侧实时预览曲目列表">
   <br>
   <sub>Windows 编辑器预览，使用离线测试曲目和示例封面。</sub>
 </p>
 
-| 导出范围 | PNG 尺寸 | 画面 |
-| --- | --- | --- |
-| **带底图**（默认） | 1080 × 1920 | 9∶16 竖图，歌曲卡片居中，支持自动取色和手动选色 |
-| **仅卡片** | 954 × 1296 | 保留封面、歌名、艺人和 Spotify 标志，移除外层留白，圆角外透明 |
+| 内容 | 导出版式 | 带底图（默认） | 仅卡片 |
+| --- | --- | --- | --- |
+| 歌曲、专辑 | 固定竖版，显示封面、标题和艺人 | 1080 × 1920 | 954 × 1296 |
+| 歌单 | **曲目列表**（默认），显示封面、创建者和最多四首歌 | 1080 × 1080 | 1000 × 1000 |
+| 歌单 | **封面卡片**，显示大封面、歌单名和创建者 | 1080 × 1920 | 954 × 1296 |
+
+只有歌单会显示「导出版式」。切换版式会保留导出范围和已选底色。使用「仅卡片」时移除外框，圆角外透明，切回「带底图」可继续选色。
 
 ## 快速开始
 
-| 系统 | 下载 v0.1.0 预发布版 | 说明 |
-| --- | --- | --- |
-| Windows 10 / 11 x64 | [Share2Image-Setup.exe](https://github.com/39Asterisk/Spotify-Share2Image/releases/download/v0.1.0/Share2Image-Setup.exe) | 含编辑器、`ssti` 和 Java 运行时，安装包未签名 |
-| Android 10 及以上 | [Share2Image.apk](https://github.com/39Asterisk/Spotify-Share2Image/releases/download/v0.1.0/Share2Image.apk) | 使用调试签名的测试包 |
+**v0.1.1 新增专辑和歌单支持。** Windows、Android 和 `ssti` 都能自动识别链接。专辑直接生成竖版封面卡，歌单默认生成方形曲目列表，也可切换到竖版封面卡。
 
-安装后可以用 Adele 的 [Rolling in the Deep](https://open.spotify.com/track/1c8gk2PeTE04A1pIDH9YMk) 试用。文件校验值和已知限制见[预发布说明](https://github.com/39Asterisk/Spotify-Share2Image/releases/tag/v0.1.0)。
+| 平台 | 下载 v0.1.1 测试版 | 说明 |
+| --- | --- | --- |
+| Windows 安装版 | [Share2Image-Setup.exe](https://github.com/39Asterisk/Spotify-Share2Image/releases/download/v0.1.1/Share2Image-Setup.exe) | 含编辑器、`ssti` 和 Java 运行时，可将命令加入用户 PATH |
+| Windows 免安装版 | [Share2Image-Windows-x64-Portable.zip](https://github.com/39Asterisk/Spotify-Share2Image/releases/download/v0.1.1/Share2Image-Windows-x64-Portable.zip) | 完整解压即可使用，内含 `Share2Image.exe`、`ssti.exe` 和 Java 运行时 |
+| Android 10 及以上 | [Share2Image.apk](https://github.com/39Asterisk/Spotify-Share2Image/releases/download/v0.1.1/Share2Image.apk) | 调试签名，支持粘贴链接及接收 Spotify 分享 |
+
+Windows 程序未做代码签名。下载后可用 [SHA256SUMS.txt](https://github.com/39Asterisk/Spotify-Share2Image/releases/download/v0.1.1/SHA256SUMS.txt) 核对文件。已知限制见[测试版说明](https://github.com/39Asterisk/Spotify-Share2Image/releases/tag/v0.1.1)。
 
 ### Windows
 
-1. 运行 `Share2Image-Setup.exe`。要使用命令行，请保留添加到用户 PATH 的选项。免安装版可直接运行 `Share2Image.exe`，需保留同目录的 `app` 和 `runtime` 文件夹。
-2. 在「歌曲链接」中粘贴完整网址。预览加载后，选择「带底图」或「仅卡片」。
+1. 安装版运行 `Share2Image-Setup.exe`。如需在任意目录使用 `ssti`，请保留添加到用户 PATH 的选项。免安装版请先完整解压 ZIP，再打开 `Share2Image` 文件夹中的 `Share2Image.exe`，保留同目录的 `app` 和 `runtime` 文件夹。
+2. 在「分享链接」中粘贴完整网址。歌单可在「曲目列表」和「封面卡片」之间切换。选择「带底图」或「仅卡片」并检查预览。
 3. 点击「导出 PNG」并选择文件夹。若文件重名，程序会依次追加 `-2`、`-3`，保留已有图片。
 
 ### Windows 命令行
 
-安装后新开终端，进入希望保存图片的目录，执行以下命令。
+安装后新开终端，进入希望保存图片的目录。以下示例依次导出单曲、专辑、歌单列表和歌单封面。免安装版请在解压后的程序目录中将 `ssti` 换成 `.\ssti.exe`。
 
 ```powershell
 ssti https://open.spotify.com/track/1c8gk2PeTE04A1pIDH9YMk
+ssti https://open.spotify.com/album/7D2XQNI2pQylrjDB1jsB8J
+ssti https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M
+ssti --cover https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M
 ```
 
-默认生成 `1c8gk2PeTE04A1pIDH9YMk.song.png`，并在终端输出文件的完整路径。免安装版可在程序目录中用 `.\ssti.exe` 加网址运行。
+每次执行都会在当前目录生成一张图片，并在终端输出完整路径。文件名分别为 `<ID>.song.png`、`<ID>.album.png`、`<ID>.playlist.png`。
+
+歌单默认导出曲目列表，也可以在网址前写 `--list` 或 `--cover` 选择列表或封面。歌曲和专辑直接使用 `ssti URL`。
 
 - **只导出卡片**。在桌面编辑器右上角打开「设置」，勾选「仅导出卡片」并保存。之后仍使用 `ssti URL`。编辑器中的临时选色和导出范围不会改变命令行偏好。
 - **链接含有分享参数**。直接粘贴到图形界面即可。命令行无引号调用时，删去 `?` 及后面的内容，避免终端把 `&` 当成控制符。
-- **脚本调用**。成功返回 `0`，获取歌曲、渲染、配置或保存失败返回 `1`，参数或链接错误返回 `2`。失败原因写入标准错误流。
+- **脚本调用**。成功返回 `0`，获取内容、渲染、配置或保存失败返回 `1`，参数或链接错误返回 `2`。失败原因和版式回退提示写入标准错误流。
 
 ### Android
 
-1. 安装 `Share2Image.apk`，在 Spotify 的歌曲分享菜单中选择 **Share2Image**，也可以直接在「制作」页粘贴链接。
-2. 选择导出范围。带底图时，点「自动取色」试选颜色，确认后应用，取消可恢复原来的选择。
+1. 安装 `Share2Image.apk`，在 Spotify 的歌曲、专辑或歌单分享菜单中选择 **Share2Image**，也可以直接在「制作」页粘贴链接。
+2. 检查版式，选择导出范围。带底图时，点「自动取色」试选颜色，确认后应用，取消可恢复原来的选择。
 3. 点「导出 PNG」，选择「保存到相册」或「分享图片」。相册文件保存在 `Pictures/Share2Image`。
 
 Android 12 及以上支持系统动态色。应用可跟随系统或单独切换浅色、深色主题，已选的分享图底色保持不变。
 
 ## 支持的链接与数据来源
 
-- 支持 `https://open.spotify.com/track/<22 位歌曲 ID>` 和带 `/intl-xx/` 地区前缀的歌曲链接。每次处理一首歌，暂不支持短链接、专辑和歌单。
-- 应用只用歌曲 ID 构建请求，忽略 `si`、`utm_source`、`sci` 等分享参数。歌名、艺人和封面来自联网读取的公开分享页，取色与绘图在本机完成。
-- 如果歌曲在当前地区不可用、分享页结构变化或封面无法下载，可能无法生成图片。两端使用不同的字体和绘图引擎，文字换行和像素细节可能略有差别。
+- 支持 `https://open.spotify.com/` 下的 `track/`、`album/`、`playlist/` 链接和带 `/intl-xx/` 地区前缀的地址。资源 ID 为 22 位字母或数字。每次处理一个链接，暂不支持短链接。
+- 应用根据资源类型和 ID 构建请求，忽略 `si`、`utm_source`、`sci` 等分享参数。资料来自公开分享页，取色与绘图在本机完成。
+- 歌单按公开页面的顺序展示最多四首歌。缺头像时省略头像，单曲缺图时显示序号。若能读取歌单封面和名称但取不到曲目，应用会提示并改用封面卡片，`ssti --list` 也会这样处理。
+- 私密资源、地区限制、网页结构变化或主封面下载失败可能导致无法生成图片。两端使用不同的字体和绘图引擎，文字换行和像素细节可能略有差别。
 
 ## 从源码构建
 
@@ -99,7 +111,7 @@ pwsh -File .\tools\android-build.ps1 -Lint
 
 感谢 [icyhy/color_analyzer](https://github.com/icyhy/color_analyzer) 提供的取色示例。其[网页实现](https://github.com/icyhy/color_analyzer/blob/master/public/index_vanilla.html#L292-L339)调用 [Color Thief](https://github.com/lokesh/color-thief) 的 `getPalette(previewImg, 6)` 提取 6 个候选色。该项目使用的 [2.3.0 版](https://github.com/lokesh/color-thief/blob/v2.3.0/src/color-thief.js) 通过 [quantize](https://github.com/lokesh/quantize) 对相近颜色进行分组。
 
-Share2Image 在两端共用的 [Palette.kt](core/src/main/kotlin/app/share2image/core/Palette.kt) 中用 Kotlin 实现取色。程序按亮度对候选色排序，优先推荐亮度最接近 57（范围 0–255）的颜色。单色封面直接保留原色。运行时无需加载上述 JavaScript 库。
+Share2Image 在两端共用的 [Palette.kt](core/src/main/kotlin/app/share2image/core/Palette.kt) 中用 Kotlin 实现取色。程序优先推荐亮度最接近 57（范围 0–255）的候选色。歌单若首选色接近黑色，会尝试从封面的中间色调生成更易分辨的渐变，原来的深色仍可手动选择。单色封面直接保留原色。运行时无需加载上述 JavaScript 库。
 
 ### 开发与打包
 

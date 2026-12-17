@@ -3,14 +3,19 @@ package app.share2image.android
 import android.app.Application
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.Bundle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import app.share2image.core.Geometry
+import app.share2image.core.CardLayout
+import app.share2image.core.Palette
+import app.share2image.core.ShareItem
 import app.share2image.core.Spotify
+import app.share2image.core.SpotifyLink
+import app.share2image.core.layoutFor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -27,70 +32,71 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.IOException
 
-/** 外观只决定应用按钮、文字和背景的颜色，不改变已经做好的分享图。 */
-internal enum class Appearance(val label: String) {
-    SYSTEM("跟随系统"), LIGHT("浅色"), DARK("深色")
-}
-
-/** 两种输出共用相同内卡。像素尺寸也用来核对导出前是否拿到了正确图片。 */
-internal enum class Frame(val label: String, val width: Int, val height: Int) {
-    FULL("带底图", Geometry.WIDTH, Geometry.HEIGHT),
-    CARD("仅卡片", Geometry.CARD_WIDTH, Geometry.CARD_HEIGHT);
-
-    /** 用同一处存放的宽高显示尺寸，避免界面文字与生成文件不一致。 */
-    val dimensions: String get() = "$width × $height"
-}
-
 /** 界面发起的两种导出请求。保存写入相册，分享仅创建临时文件。 */
 internal enum class Destination { GALLERY, SHARE }
-
-/** 同一首歌只解码一次封面。图片的所有权归应用，供多个预览和后台保存任务安全读取。 */
-internal data class Song(
-    val id: String,
-    val title: String,
-    val artist: String,
-    val cover: Bitmap
-) {
-    /** 始终重建官方地址，不把用户输入中的跟踪参数继续分享出去。 */
-    val url: String get() = "https://open.spotify.com/track/$id"
-}
 
 /** 所有需要在屏幕旋转后保留的编辑内容。图片不写入系统 Bundle，防止超过系统大小限制。 */
 internal data class EditorState(
     val link: String = "",
-    val id: String? = null,
-    val song: Song? = null,
+    val resource: SpotifyLink? = null,
+    val item: DecodedItem? = null,
     val appearance: Appearance = Appearance.SYSTEM,
     val frame: Frame = Frame.FULL,
+    val preferredLayout: CardLayout? = null,
     val palette: List<Int> = emptyList(),
-    val appliedIndex: Int = 0,
+    val confirmedColor: ConfirmedColor? = null,
+    val renderAttempt: Long = 0,
     val fetching: Boolean = false,
     val extracting: Boolean = false,
     val exporting: Boolean = false,
     val inputError: String? = null,
     val fetchError: String? = null,
     val paletteError: String? = null,
-    // 每次更换曲目都加一。即使用户先输入 A 再输入 B 又返回 A，也能分清新旧任务。
+    // 每次更换资源或重新加载都加一。即使用户先输入 A 再输入 B 又返回 A，也能分清新旧任务。
     val generation: Long = 0,
     val fromShare: Long = 0
-)
+) {
+    /** 新歌单默认显示列表，空歌单即使之前选择过列表也只能导出封面。 */
+    val layout: CardLayout get() = layoutFor(resource, preferredLayout, item?.tracks?.isNotEmpty() ?: true)
+
+    /** 自动推荐色在第一项，自选色根据当前色板中的实际位置显示。 */
+    val appliedIndex: Int get() = confirmedColor?.indexIn(palette) ?: 0
+
+    /** 使用已确认的底色计算快照。只有资源和成图所需的底色都就绪后才允许导出。 */
+    val shareSnapshot: ShareSnapshot?
+        get() = snapshotForShare(item?.link, generation, fromShare, layout, frame, palette.getOrNull(appliedIndex))
+}
 
 /** 一次性事件从后台交给当前可见的 Activity，屏幕旋转不应重复弹出分享菜单。 */
 internal sealed interface EditorEvent {
     data class Notice(val text: String) : EditorEvent
-    data class OpenShare(val uri: Uri, val url: String, val generation: Long) : EditorEvent
+    data class OpenShare(val uri: Uri, val snapshot: ShareSnapshot) : EditorEvent
 }
 
 /**
  * 管理一次编辑会话。所有 state 赋值都在主线程执行，网络、图像计算和写文件则在后台执行。
  * AndroidViewModel 不持有 Activity，屏幕旋转时可以保留仍在工作的任务。
  */
-internal class EditorModel(app: Application) : AndroidViewModel(app) {
+internal class EditorModel @JvmOverloads constructor(
+    app: Application,
+    private val resolve: (SpotifyLink) -> ShareItem = Spotify::load,
+    private val analyze: (Bitmap) -> List<Int> = Artwork::analyze
+) : AndroidViewModel(app) {
+    private companion object {
+        const val KEY_APPEARANCE = "mode"
+        const val KEY_LINK = "editor.link"
+        const val KEY_CARD = "editor.cardOnly"
+        const val KEY_LAYOUT = "editor.playlistLayout"
+        const val KEY_COLOR_URL = "editor.colorUrl"
+        const val KEY_COLOR = "editor.color"
+    }
+
     private val preferences = app.getSharedPreferences("appearance", Application.MODE_PRIVATE)
     private val eventQueue = Channel<EditorEvent>(Channel.BUFFERED)
     val events = eventQueue.receiveAsFlow()
 
-    var state by mutableStateOf(EditorState(appearance = readAppearance()))
+    // getString 遇到旧版本存入的非字符串会抛异常。先取原始值，由恢复规则检查类型。
+    var state by mutableStateOf(EditorState(appearance = appearanceFor(preferences.all[KEY_APPEARANCE])))
         private set
 
     private var queryJob: Job? = null
@@ -99,15 +105,38 @@ internal class EditorModel(app: Application) : AndroidViewModel(app) {
     private val querySlots = Semaphore(2)
     private val renderLock = Mutex()
 
-    /** 若旧版本保存的选项已失效，安全地退回跟随系统。 */
-    private fun readAppearance(): Appearance {
-        val name = preferences.getString("mode", null)
-        return Appearance.entries.firstOrNull { it.name == name } ?: Appearance.SYSTEM
+    /** 只保存短文本、范围、歌单版式和确认的自选色。弹窗试色、封面和预览均不写入系统状态。 */
+    fun saveTo(out: Bundle) {
+        val current = state
+        out.putString(KEY_LINK, current.link)
+        out.putBoolean(KEY_CARD, current.frame == Frame.CARD)
+        out.putString(KEY_LAYOUT, current.preferredLayout?.name)
+        out.putString(KEY_COLOR_URL, current.confirmedColor?.url)
+        current.confirmedColor?.let { out.putInt(KEY_COLOR, it.argb) }
+    }
+
+    /** 旋转时沿用现有会话。进程重建时先恢复链接，再暂存同一对象的版式和选色。 */
+    fun restoreFrom(saved: Bundle?): Boolean {
+        if (state.generation != 0L) return true
+        if (saved?.containsKey(KEY_LINK) != true) return false
+        changeFrame(if (saved.getBoolean(KEY_CARD)) Frame.CARD else Frame.FULL)
+        changeLink(saved.getString(KEY_LINK).orEmpty())
+        val resource = state.resource ?: return true
+        if (resource is SpotifyLink.Playlist) {
+            val name = saved.getString(KEY_LAYOUT)
+            state = state.copy(preferredLayout = CardLayout.entries.firstOrNull { it.name == name })
+        }
+        val url = saved.getString(KEY_COLOR_URL)
+        if (url != null && saved.containsKey(KEY_COLOR)) {
+            val color = ConfirmedColor(url, saved.getInt(KEY_COLOR))
+            state = state.copy(confirmedColor = color.forResource(resource))
+        }
+        return true
     }
 
     /** 将用户的明暗偏好写入应用私有配置，并让 Compose 自动更新当前界面。 */
     fun changeAppearance(value: Appearance) {
-        preferences.edit { putString("mode", value.name) }
+        preferences.edit { putString(KEY_APPEARANCE, value.name) }
         state = state.copy(appearance = value)
     }
 
@@ -115,76 +144,83 @@ internal class EditorModel(app: Application) : AndroidViewModel(app) {
     fun receiveShare(text: String) {
         state = state.copy(fromShare = state.fromShare + 1)
         if (text.isBlank()) {
-            replaceSource("", null, "未收到歌曲链接，请重新分享或粘贴网址。")
+            replaceSource("", null, "未收到 Spotify 链接，请重新分享或粘贴网址。")
         } else {
             changeLink(text)
         }
     }
 
-    /** 接收输入框的每次变化。非法地址立即清空旧预览，合法地址只在曲目变化时重新联网。 */
+    /** 接收输入框的每次变化。非法地址立即清空旧预览，仅跟踪参数变化时不重复联网。 */
     fun changeLink(text: String) {
-        if (text.length > 8192) {
-            replaceSource("", null, "地址过长，请粘贴单条 Spotify 歌曲链接。")
+        if (text.length > Spotify.MAX_INPUT_LENGTH) {
+            replaceSource("", null, "地址过长，请粘贴单条 Spotify 链接。")
             return
         }
         if (text.isBlank()) {
             replaceSource("", null, null)
             return
         }
-        val id = try {
-            Spotify.parse(text.trim())
+        val resource = try {
+            Spotify.parseLink(text.trim())
         } catch (error: IllegalArgumentException) {
-            replaceSource(text, null, error.message ?: "请检查 Spotify 歌曲链接。")
+            replaceSource(text, null, error.message ?: "请检查 Spotify 链接。")
             return
         }
-        if (state.id == id) {
-            // 仅分享跟踪参数不同，继续使用原封面和已经确认的颜色。
+        if (state.resource?.url == resource.url) {
             state = state.copy(link = text)
             return
         }
-        replaceSource(text, id, null)
+        replaceSource(text, resource, null)
     }
 
-    /** 用户主动重试时重新获取同一首歌，旧任务即便完成也不能覆盖新结果。 */
-    fun retry() {
-        val id = state.id ?: return
-        replaceSource(state.link, id, null)
+    /** 只重试失败的阶段。绘图失败时变更预览任务编号，保留原封面和选色，不会重新下载。 */
+    fun retry(generation: Long) {
+        val current = state
+        val resource = current.resource ?: return
+        if (current.generation != generation || current.fetching || current.extracting) return
+        when (retryStage(current.item != null, current.frame == Frame.FULL, current.palette)) {
+            RetryStage.LOAD -> replaceSource(current.link, resource, null)
+            RetryStage.PALETTE -> startPaletteIfNeeded()
+            RetryStage.PREVIEW -> state = current.copy(renderAttempt = current.renderAttempt + 1)
+        }
     }
 
     /** 取消过时的工作，重置与旧图有关的全部状态，再启动新的请求。 */
-    private fun replaceSource(text: String, id: String?, error: String?) {
+    private fun replaceSource(text: String, resource: SpotifyLink?, error: String?) {
         queryJob?.cancel()
         paletteJob?.cancel()
         val generation = state.generation + 1
         state = EditorState(
-            link = text, id = id, inputError = error, generation = generation,
+            link = text, resource = resource, inputError = error, generation = generation,
             frame = state.frame, appearance = state.appearance, fromShare = state.fromShare,
-            fetching = id != null, exporting = state.exporting
+            preferredLayout = state.preferredLayout.takeIf { state.resource?.url == resource?.url },
+            confirmedColor = state.confirmedColor?.forResource(resource),
+            fetching = resource != null, exporting = state.exporting
         )
-        if (id == null) return
+        if (resource == null) return
 
         queryJob = viewModelScope.launch {
             // 留出短暂的连续输入时间。在此期间重新输入就不会发送多余的请求。
             delay(300)
             try {
-                val song = querySlots.withPermit {
-                    val track = runInterruptible(Dispatchers.IO) { Spotify.resolve(id) }
+                val item = querySlots.withPermit {
+                    val source = runInterruptible(Dispatchers.IO) { resolve(resource) }
                     ensureActive()
-                    require(track.id == id) { "返回的曲目与链接不匹配，请重新加载。" }
-                    withContext(Dispatchers.Default) { Artwork.decode(track) }
+                    require(source.link.url == resource.url) { "返回的内容与链接不匹配，请重新加载。" }
+                    withContext(Dispatchers.Default) { Artwork.decode(source) }
                 }
                 if (generation != state.generation) return@launch
-                state = state.copy(song = song, fetching = false)
+                state = state.copy(item = item, fetching = false)
                 startPaletteIfNeeded()
             } catch (cancelled: CancellationException) {
-                // 取消属于正常换歌操作，不把它显示成网络失败。
+                // 切换链接时会主动取消旧请求，不把它显示成网络失败。
                 throw cancelled
             } catch (failure: Exception) {
                 if (generation != state.generation) return@launch
                 val hint = when (failure) {
                     is IOException, is IllegalArgumentException ->
                         failure.message?.take(180) ?: "加载失败，请检查网络后重试。"
-                    else -> "歌曲或封面暂时无法加载，请重试。"
+                    else -> "分享内容或封面暂时无法加载，请重试。"
                 }
                 state = state.copy(fetching = false, fetchError = hint)
             } catch (_: OutOfMemoryError) {
@@ -195,31 +231,35 @@ internal class EditorModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** 仅在需要底图时分析封面。重新开启底图会优先复用这首歌已经计算好的调色板。 */
+    /** 仅在需要底图时分析封面。重新开启底图会优先复用已经计算好的调色板。 */
     private fun startPaletteIfNeeded() {
         val current = state
-        val song = current.song ?: return
+        val item = current.item ?: return
         if (current.frame == Frame.CARD || current.extracting || current.palette.isNotEmpty()) return
         state = current.copy(extracting = true, paletteError = null)
         paletteJob = viewModelScope.launch {
-            try {
-                val palette = withContext(Dispatchers.Default) { Artwork.analyze(song.cover) }
-                if (state.generation != current.generation || state.frame != Frame.FULL) return@launch
-                state = state.copy(extracting = false, palette = palette)
+            val palette = try {
+                withContext(Dispatchers.Default) {
+                    Palette.forResource(item.link, analyze(item.cover))
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                paletteFailed(current.generation)
+                emptyList()
             } catch (_: OutOfMemoryError) {
-                paletteFailed(current.generation)
+                emptyList()
+            }
+            // 连续切换「带底图 → 仅卡片 → 带底图」时资源序号不变。旧任务即便在取消后抛出
+            // 普通异常，也不能结束新任务的加载状态或用旧错误覆盖新色板。
+            ensureActive()
+            if (state.generation != current.generation || state.frame != Frame.FULL) return@launch
+            state = if (palette.isEmpty()) {
+                state.copy(extracting = false, paletteError = "无法提取底色，可以重试或选择「仅卡片」。")
+            } else {
+                state.copy(extracting = false, paletteError = null, palette = palette,
+                    confirmedColor = state.confirmedColor?.forResource(item.link, palette))
             }
         }
-    }
-
-    /** 取色失败时保持原有导出范围，交给用户决定重试或切换为仅卡片。 */
-    private fun paletteFailed(generation: Long) {
-        if (state.generation != generation || state.frame != Frame.FULL) return
-        state = state.copy(extracting = false, paletteError = "无法提取底色，可以重试或选择「仅卡片」。")
     }
 
     /** 选「仅卡片」时停止尚未完成的取色，但保留已确认的颜色供用户切回使用。 */
@@ -230,10 +270,19 @@ internal class EditorModel(app: Application) : AndroidViewModel(app) {
         startPaletteIfNeeded()
     }
 
-    /** 弹窗中点击确定后才保存选色，防止过期弹窗把上一首歌的选择带进新歌。 */
+    /** 歌单版式只影响预览，不重新加载图片或清空底色。没有曲目的歌单只显示封面。 */
+    fun changeLayout(value: CardLayout) {
+        if (state.resource !is SpotifyLink.Playlist || state.layout == value) return
+        if (value == CardLayout.LIST && state.item?.tracks?.isEmpty() == true) return
+        state = state.copy(preferredLayout = value)
+    }
+
+    /** 弹窗中点击确定后才保存选色，防止过期弹窗把上一条链接的选择带入新资源。 */
     fun applyColor(generation: Long, index: Int) {
+        val resource = state.resource ?: return
         if (generation != state.generation || index !in state.palette.indices) return
-        state = state.copy(appliedIndex = index)
+        val color = if (index == 0) null else ConfirmedColor(resource.url, state.palette[index])
+        state = state.copy(confirmedColor = color)
     }
 
     /** 图片在后台逐张绘制，串行锁限制同时驻留内存的大图数量。 */
@@ -247,9 +296,10 @@ internal class EditorModel(app: Application) : AndroidViewModel(app) {
     /** 仅导出当前已确认的预览快照。这里再次校验，可挡住快速连点和过期弹窗回调。 */
     fun export(request: RenderRequest, image: Bitmap, destination: Destination) {
         val current = state
-        if (current.exporting || current.song !== request.song || request.frame != current.frame) return
-        val selected = if (current.frame == Frame.CARD) null else current.palette.getOrNull(current.appliedIndex)
-        if (request.background != selected || image.width != current.frame.width || image.height != current.frame.height) return
+        if (current.exporting || current.item !== request.item || request.frame != current.frame ||
+            request.layout != current.layout) return
+        val snapshot = current.shareSnapshot ?: return
+        if (request.background != snapshot.background || image.width != request.width || image.height != request.height) return
         state = state.copy(exporting = true)
         viewModelScope.launch {
             try {
@@ -257,17 +307,18 @@ internal class EditorModel(app: Application) : AndroidViewModel(app) {
                     val app = getApplication<Application>()
                     when (destination) {
                         Destination.GALLERY -> {
-                            ImageOutput.save(app, image, request.song.id)
+                            ImageOutput.save(app, image, request.item.link)
                             EditorEvent.Notice("已保存到相册的 Share2Image 文件夹")
                         }
                         Destination.SHARE -> {
-                            val uri = ImageOutput.prepareShare(app, image, request.song.id)
-                            EditorEvent.OpenShare(uri, request.song.url, current.generation)
+                            val uri = ImageOutput.prepareShare(app, image, request.item.link)
+                            EditorEvent.OpenShare(uri, snapshot)
                         }
                     }
                 }
-                // 用户若在写入分享缓存期间已经换歌，绝不弹出旧歌的分享窗口。
-                if (event is EditorEvent.Notice || current.generation == state.generation) {
+                // 相册按点击时的图片保存并提示结果。若写缓存期间已换链接、版式、范围或底色，
+                // 就不再请求系统弹出旧图片的分享窗口。
+                if (event is EditorEvent.Notice || snapshot == state.shareSnapshot) {
                     eventQueue.send(event)
                 }
             } catch (cancelled: CancellationException) {

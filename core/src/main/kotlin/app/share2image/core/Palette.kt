@@ -54,6 +54,27 @@ object Palette {
         return quantize(occupied, histogram).distinct().sortedBy { distanceToTarget(it) }
     }
 
+    /**
+     * 多张封面拼成的歌单有时会把近黑色排在首位，和列表底部几乎融为一体。
+     * 这种情况下从候选色中选取有色相的中间色，降低亮度作为推荐色。纯色、单曲和专辑保持原样。
+     */
+    fun forResource(link: SpotifyLink, colors: List<Int>): List<Int> {
+        if (link !is SpotifyLink.Playlist || colors.size < 3 || luma(colors.first()) >= 32_000) return colors
+        val mid = colors.filter { color ->
+            val r = color ushr 16 and 255
+            val g = color ushr 8 and 255
+            val b = color and 255
+            luma(color) in 80_000..180_000 && maxOf(r, g, b) - minOf(r, g, b) >= 24
+        }.minByOrNull { abs(luma(it) - 128_000) } ?: return colors
+        val offset = luma(mid) / 1000 - 48
+        val recommended = opaque(
+            ((mid ushr 16 and 255) - offset).coerceAtLeast(0),
+            ((mid ushr 8 and 255) - offset).coerceAtLeast(0),
+            ((mid and 255) - offset).coerceAtLeast(0)
+        )
+        return (listOf(recommended) + colors).distinct().take(MAX_COLORS)
+    }
+
     /** 先按像素数量细分主要颜色，最后再照顾跨度较大的颜色区域，保留封面的层次。 */
     private fun quantize(buckets: List<Int>, histogram: IntArray): List<Int> {
         val minimum = IntArray(3) { axis -> buckets.minOf { channel(it, axis) } }
@@ -126,10 +147,10 @@ object Palette {
     /** 三个 8 位通道合成一个不透明的 ARGB 像素。 */
     private fun opaque(r: Int, g: Int, b: Int): Int = (-1 shl 24) or (r shl 16) or (g shl 8) or b
 
-    /** 人眼对绿色更敏感。按加权亮度与参考底色的差值排序，相同时沿用原顺序。 */
-    private fun distanceToTarget(pixel: Int): Int {
-        val brightness = 299 * (pixel ushr 16 and 255) +
-            587 * (pixel ushr 8 and 255) + 114 * (pixel and 255)
-        return abs(brightness - TARGET_LUMA)
-    }
+    /** 亮度放大一千倍，避免排序时过早舍入。人眼对绿色更敏感，因此绿色权重更高。 */
+    private fun luma(pixel: Int): Int = 299 * (pixel ushr 16 and 255) +
+        587 * (pixel ushr 8 and 255) + 114 * (pixel and 255)
+
+    /** 按加权亮度与参考底色的差值排序，相同时沿用原顺序。 */
+    private fun distanceToTarget(pixel: Int): Int = abs(luma(pixel) - TARGET_LUMA)
 }

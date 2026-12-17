@@ -10,6 +10,7 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $build = Join-Path $root '.build/windows'
 $dist = Join-Path $root 'dist/windows'
+. (Join-Path $root 'installer/ImageFiles.ps1')
 
 # 每个原生工具独立检查退出码，失败时不发布部分构建结果。
 function Invoke-CheckedBuild([string]$Program, [string[]]$Arguments) {
@@ -47,7 +48,7 @@ try {
         '--strip-debug', '--no-header-files', '--no-man-pages', '--compress=zip-6', '--output', "$run/runtime"
     )
     Invoke-CheckedBuild "$Jdk/bin/jpackage.exe" @(
-        '--type', 'app-image', '--name', 'Share2Image', '--app-version', '0.1.0',
+        '--type', 'app-image', '--name', 'Share2Image', '--app-version', '0.1.1',
         '--dest', $run, '--input', "$build/app/input", '--main-jar', 'Share2Image.jar',
         '--main-class', 'app.share2image.windows.DesktopKt', '--runtime-image', "$run/runtime",
         '--icon', "$PSScriptRoot/packaging/Share2Image.ico",
@@ -56,6 +57,8 @@ try {
         '--java-options', '-Dfile.encoding=UTF-8',
         '--java-options', '-Dskiko.library.path=$APPDIR'
     )
+    # 趁应用还在本次构建的独立目录内记录文件，之后试用 ssti 产生的图片不进入清单。
+    Save-ShareImageManifest "$run/Share2Image" "$run/installer-files.json"
 
     # 只替换本项目上次生成的完整应用。旧版本退回构建目录，用户的图片和设置不受影响。
     New-Item -ItemType Directory -Path $dist -Force | Out-Null
@@ -75,6 +78,7 @@ try {
         if (Test-Path -LiteralPath "$run/previous") { Move-Item -LiteralPath "$run/previous" -Destination $target }
         throw
     }
+    [IO.File]::Move("$run/installer-files.json", "$build/installer-files.json", $true)
     Write-Host "Windows 成品目录：$target"
 } finally {
     $env:JAVA_HOME = $previousJdk

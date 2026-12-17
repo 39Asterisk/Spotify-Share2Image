@@ -19,7 +19,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
-import app.share2image.core.Geometry
+import app.share2image.core.CardLayout
+import app.share2image.core.SpotifyLink
 import java.awt.Dimension
 import java.awt.Window as AwtWindow
 import java.nio.file.Path
@@ -129,19 +130,36 @@ private fun Header(open: () -> Unit) {
     }
 }
 
-/** 链接、范围与选色均直接反映当前状态。仅就绪时允许导出。 */
+/** 同一行的两个选项等宽显示。选中项由编辑器状态决定，不能使用的版式禁用点击。 */
+@Composable
+private fun RowScope.ChoiceButton(label: String, active: Boolean, enabled: Boolean = true, onSelect: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    OutlinedButton(
+        onClick = onSelect, enabled = enabled,
+        modifier = Modifier.weight(1f), shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(1.dp, if (active) colors.primary else colors.outlineVariant),
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = if (active) colors.primaryContainer else colors.surface,
+            contentColor = if (active) colors.primary else colors.onSurface
+        )
+    ) { Text(label) }
+}
+
+/** 链接、版式、范围与选色均直接反映当前状态。仅就绪时允许导出。 */
 @Composable
 private fun Tools(editor: Editor, modifier: Modifier, save: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Column(modifier.padding(horizontal = 24.dp, vertical = 22.dp)) {
-        SongSummary(editor)
-        Spacer(Modifier.height(24.dp))
-        Heading("歌曲链接")
+    val playlist = editor.resource is SpotifyLink.Playlist
+    val groupGap = if (playlist) 14.dp else 22.dp
+    Column(modifier.padding(horizontal = 24.dp, vertical = groupGap)) {
+        ResourceSummary(editor)
+        Spacer(Modifier.height(groupGap))
+        Heading("分享链接")
         Spacer(Modifier.height(8.dp))
         OutlinedTextField(
             value = editor.link, onValueChange = editor::edit,
             modifier = Modifier.fillMaxWidth(), singleLine = true,
-            placeholder = { Text("粘贴 Spotify 歌曲链接", fontSize = 13.sp) },
+            placeholder = { Text("粘贴 Spotify 歌曲、专辑或歌单链接", fontSize = 13.sp) },
             shape = RoundedCornerShape(10.dp), textStyle = MaterialTheme.typography.bodyMedium,
             trailingIcon = {
                 if (editor.link.isNotEmpty()) {
@@ -159,29 +177,33 @@ private fun Tools(editor: Editor, modifier: Modifier, save: () -> Unit) {
                 color = colors.error)
             if (editor.canRetry) TextButton(onClick = editor::refresh) { Text("重试") }
         }
-        Spacer(Modifier.height(22.dp))
+        if (playlist) {
+            Spacer(Modifier.height(groupGap))
+            Heading("导出版式")
+            val unavailable = editor.item?.listUnavailable == true
+            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ChoiceButton(CardLayout.LIST.label, editor.layout == CardLayout.LIST, enabled = !unavailable) {
+                    editor.changeLayout(CardLayout.LIST)
+                }
+                ChoiceButton(CardLayout.COVER.label, editor.layout == CardLayout.COVER) {
+                    editor.changeLayout(CardLayout.COVER)
+                }
+            }
+            if (unavailable) Caption("未能获取歌单曲目，已切换为封面卡片。")
+        }
+        Spacer(Modifier.height(groupGap))
         Heading("导出范围")
         Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            listOf("带底图", "仅卡片").forEachIndexed { index, label ->
-                val active = editor.cardOnly == (index == 1)
-                OutlinedButton(
-                    onClick = { editor.setRange(index == 1) },
-                    modifier = Modifier.weight(1f), shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, if (active) colors.primary else colors.outlineVariant),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = if (active) colors.primaryContainer else colors.surface,
-                        contentColor = if (active) colors.primary else colors.onSurface
-                    )
-                ) { Text(label) }
-            }
+            ChoiceButton("带底图", !editor.cardOnly) { editor.setRange(false) }
+            ChoiceButton("仅卡片", editor.cardOnly) { editor.setRange(true) }
         }
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(groupGap))
         if (editor.cardOnly) {
             Caption("保留内卡和圆角，移除四周底图。")
         } else {
             PalettePicker(editor)
         }
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(groupGap))
         Button(
             onClick = save, enabled = editor.image != null && !editor.saving,
             modifier = Modifier.fillMaxWidth().height(46.dp), shape = RoundedCornerShape(10.dp)
@@ -196,24 +218,24 @@ private fun Tools(editor: Editor, modifier: Modifier, save: () -> Unit) {
     }
 }
 
-/** 歌名过长时只在编辑器省略。成图使用完整歌名并按可用宽度换行。 */
+/** 三类资源共用同一个预览摘要。只在界面上省略长文字，成图由各版式自行排版。 */
 @Composable
-private fun SongSummary(editor: Editor) {
+private fun ResourceSummary(editor: Editor) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         val cover = editor.cover
         Box(Modifier.size(60.dp).clip(RoundedCornerShape(9.dp))
             .background(MaterialTheme.colorScheme.surfaceContainer), contentAlignment = Alignment.Center) {
-            if (cover != null) Image(cover, "专辑封面", Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+            if (cover != null) Image(cover, "分享封面", Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
             else Text("♫", fontSize = 28.sp, color = MaterialTheme.colorScheme.primary)
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text(editor.song?.title ?: if (editor.working) "正在获取歌曲…" else "还未选择歌曲",
+            Text(editor.item?.title ?: if (editor.working) "正在获取${editor.resource?.label}…" else "还未选择分享内容",
                 fontSize = 19.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(editor.song?.artist ?: "粘贴链接以自动识别", fontSize = 13.sp, maxLines = 2,
+            Text(editor.item?.subtitle ?: "粘贴链接以自动识别", fontSize = 13.sp, maxLines = 2,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, overflow = TextOverflow.Ellipsis)
         }
-        if (editor.song != null) TextButton(onClick = { editor.open(false) }) { Text("Spotify ↗") }
+        if (editor.item != null) TextButton(onClick = { editor.open(false) }) { Text("Spotify ↗") }
     }
 }
 
@@ -245,17 +267,21 @@ private fun Artboard(editor: Editor, modifier: Modifier) {
         }
         Column(Modifier.fillMaxSize().padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Caption("歌曲分享卡")
-                val w = if (editor.cardOnly) Geometry.CARD_WIDTH else Geometry.WIDTH
-                val h = if (editor.cardOnly) Geometry.CARD_HEIGHT else Geometry.HEIGHT
+                Caption("${editor.resource?.label.orEmpty()}分享卡")
+                val w = editor.layout.width(editor.cardOnly)
+                val h = editor.layout.height(editor.cardOnly)
                 Caption("PNG · $w × $h")
             }
             Box(Modifier.weight(1f).fillMaxWidth().padding(vertical = 18.dp), contentAlignment = Alignment.Center) {
                 if (image != null) Image(image, "预览", Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
                 else if (editor.working) CircularProgressIndicator()
-                else Caption(if (editor.link.isBlank()) "粘贴歌曲链接后在这里预览" else "等待有效的歌曲信息")
+                else Caption(if (editor.link.isBlank()) "粘贴分享链接后在这里预览" else "等待有效的分享信息")
             }
-            Caption(if (editor.cardOnly) "仅卡片 · 透明圆角" else "带底图 · 9:16")
+            Caption(when {
+                editor.cardOnly -> "仅卡片 · 透明圆角"
+                editor.layout == CardLayout.LIST -> "带底图 · 1:1"
+                else -> "带底图 · 9:16"
+            })
         }
     }
 }

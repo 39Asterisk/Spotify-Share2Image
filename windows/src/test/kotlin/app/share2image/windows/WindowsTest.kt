@@ -2,8 +2,12 @@ package app.share2image.windows
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.renderComposeScene
+import app.share2image.core.CardLayout
 import app.share2image.core.Geometry
-import app.share2image.core.Track
+import app.share2image.core.PlaylistTrack
+import app.share2image.core.ShareItem
+import app.share2image.core.Spotify
+import app.share2image.core.SpotifyLink
 import kotlinx.coroutines.*
 import org.junit.Assert.*
 import org.junit.Rule
@@ -21,24 +25,66 @@ class WindowsTest {
     @get:Rule val temp = TemporaryFolder()
     private val id = "0000000000000000000001"
     private val url = "https://open.spotify.com/track/$id"
+    private val album = SpotifyLink.Album(id)
+    private val playlist = SpotifyLink.Playlist(id)
+    private val rowColors = listOf(0xEE8757, 0x388E72, 0xC97FC7, 0x5C89D3)
     private val folder get() = temp.root.toPath()
-    private val settings get() = CliSettings(folder.resolve("prefs/settings.properties"))
+    private val settingsPath get() = folder.resolve("prefs/settings.properties")
+    private val settings get() = CliSettings(settingsPath)
 
-    /** 每条色带由数学公式生成，使取色和透明圆角的检查可重复。 */
-    private fun track(key: String = id): Track {
+    /** 生成色带封面和不同的纯色缩略图，便于检查取色及曲目排列顺序。 */
+    private fun coverBytes(color: Int? = null): ByteArray {
         val cover = BufferedImage(256, 256, BufferedImage.TYPE_INT_RGB)
         for (y in 0 until 256) for (x in 0 until 256) {
             val rgb = (x shl 16) or (y shl 8) or 128
-            cover.setRGB(x, y, rgb)
+            cover.setRGB(x, y, color ?: rgb)
         }
         val data = ByteArrayOutputStream()
         ImageIO.write(cover, "png", data)
-        return Track(key, "雨后车站 · After Rain", "示例乐队", data.toByteArray())
+        return data.toByteArray()
+    }
+
+    /** 三种资源故意使用相同 ID，防止只比较 ID 而错误复用其他类型的预览。 */
+    private fun sample(link: SpotifyLink = SpotifyLink.Track(id)): ShareItem = when (link) {
+        is SpotifyLink.Track -> ShareItem(link, "雨后车站 · After Rain", "示例乐队", coverBytes())
+        is SpotifyLink.Album -> ShareItem(link, "晚风与海", "示例乐队", coverBytes())
+        is SpotifyLink.Playlist -> ShareItem(
+            link, "City Lights 城市夜曲", "晚风 创建的歌单", coverBytes(),
+            listOf("暮色", "雨后车站", "约定", "序曲").mapIndexed { i, title ->
+                PlaylistTrack(title, "示例乐队 ${i + 1}", coverBytes(rowColors[i]))
+            },
+            avatar = coverBytes(0x54A08A)
+        )
+    }
+
+    /** 所有版式都核对最终 PNG 的透明圆角、尺寸和可见像素，尺寸直接对照产品规格。 */
+    private fun checkPng(bytes: ByteArray, width: Int, height: Int): BufferedImage {
+        val image = ImageIO.read(bytes.inputStream())
+        assertEquals(width, image.width)
+        assertEquals(height, image.height)
+        assertEquals(0, image.getRGB(0, 0) ushr 24)
+        assertEquals(255, image.getRGB(width / 2, 0) ushr 24)
+        assertEquals(255, image.getRGB(width / 2, height / 2) ushr 24)
+        return image
+    }
+
+    /** 设置超时等待预览或保存结束，失败时输出编辑器的报错内容。 */
+    private suspend fun Editor.awaitPreview() {
+        withTimeout(10_000) { while (working || saving) delay(10) }
+        assertNotNull(message, image)
     }
 
     /** 缺参数、多参数和错误资源必须在任何查询之前返回用法错误。 */
     @Test fun invalidInputSkipsNetwork() {
-        for (args in listOf(emptyArray(), arrayOf("-s", url), arrayOf("invalid"), arrayOf("$url more"))) {
+        val invalid = listOf(
+            emptyArray(), arrayOf("-s", url), arrayOf("invalid"), arrayOf("$url more"),
+            arrayOf("$url>junk"), arrayOf("$url。"), arrayOf("$url?si=a$url"),
+            arrayOf(("$url?si=").padEnd(Spotify.MAX_INPUT_LENGTH + 1, 'x')),
+            arrayOf("$url?si=a,$url?si=b"), arrayOf("$url?si=a，$url?si=b"),
+            arrayOf(url.replace("/track/", "/artist/")), arrayOf("--cover", url), arrayOf("--list", album.url),
+            arrayOf("--list", "--cover", playlist.url), arrayOf(playlist.url, "--list"), arrayOf("--cover")
+        )
+        for (args in invalid) {
             val code = runCli(args, folder, settings, { error("不应查询歌曲") }, { fail() }, {})
             assertEquals(2, code)
         }
@@ -46,14 +92,74 @@ class WindowsTest {
         assertTrue(temp.root.listFiles().isNullOrEmpty())
     }
 
+    /** 只有首次使用可以默认导出整图。已有配置损坏时必须在查歌前报错，重新保存后才能继续。 */
+    @Test fun cliRejectsBrokenSettingsBeforeLookup() {
+        assertFalse(settings.cardOnly())
+        Files.createDirectories(settingsPath.parent)
+        val broken = listOf("", "  \n", "# 仅有注释", "cli.cardOnl=true", "cli.cardOnly=", "cli.cardOnly=invalid")
+        for (content in broken) {
+            Files.writeString(settingsPath, content)
+            val errors = mutableListOf<String>()
+            val code = runCli(arrayOf(url), folder, settings,
+                resolve = { throw AssertionError("配置损坏时不应查询歌曲：$content") },
+                output = { fail("配置损坏时不应输出成品路径") },
+                error = errors::add)
+            assertEquals(1, code)
+            assertTrue(errors.single().contains("cli.cardOnly"))
+            assertEquals(content, Files.readString(settingsPath))
+        }
+        assertFalse(temp.root.listFiles().orEmpty().any { it.isFile })
+        settings.save(false)
+        assertFalse(settings.cardOnly())
+    }
+
+    /** 接受带 UTF-8 签名的设置。非法编码、转义或过长配置即使含有效选项也不能用于导出。 */
+    @Test fun settingsValidateEncodingAndSizeBeforeLookup() {
+        Files.createDirectories(settingsPath.parent)
+        val valid = "cli.cardOnly=true\n"
+        Files.writeString(settingsPath, "\uFEFF$valid")
+        assertTrue(settings.cardOnly())
+        val boundary = ("#" + "x".repeat(64 * 1024 - valid.length - 2) + "\n$valid").toByteArray()
+        Files.write(settingsPath, boundary)
+        assertTrue(settings.cardOnly())
+        val bad = listOf(
+            boundary + 0x20.toByte(),
+            byteArrayOf(35, 0xFF.toByte(), 10) + valid.toByteArray(),
+            ("other=\\u00G0\n" + valid).toByteArray()
+        )
+        for (bytes in bad) {
+            Files.write(settingsPath, bytes)
+            val errors = mutableListOf<String>()
+            assertEquals(1, runCli(arrayOf(playlist.url), folder, settings,
+                resolve = { throw AssertionError("配置错误时不应查询歌单") },
+                output = { fail("配置错误时不应生成图片") }, error = errors::add))
+            assertTrue(errors.single().contains("重新保存"))
+            assertArrayEquals(bytes, Files.readAllBytes(settingsPath))
+        }
+    }
+
+    /** 设置可以反复替换，遇到同名空目录时保留目录，不遗留未写完的文件。 */
+    @Test fun settingsPreserveExistingDirectory() {
+        settings.save(true)
+        assertTrue(settings.cardOnly())
+        settings.save(false)
+        assertFalse(settings.cardOnly())
+        val directory = Files.createDirectory(settingsPath.resolveSibling("occupied.properties"))
+        val blocked = CliSettings(directory)
+        assertThrows(IOException::class.java) { blocked.cardOnly() }
+        assertThrows(IOException::class.java) { blocked.save(true) }
+        assertTrue(Files.isDirectory(directory))
+        assertTrue(Files.list(settingsPath.parent).use { files -> files.noneMatch { it.toString().endsWith(".part") } })
+    }
+
     /** 同一命令在两种持久设置下生成两种尺寸，并验证已有文件没有被覆盖。 */
     @Test fun cliSavesConfiguredSize() {
         val output = mutableListOf<String>()
         val args = arrayOf("$url?si=example&utm_source=copy-link")
-        assertEquals(0, runCli(args, folder, settings, ::track, output::add, ::fail))
+        assertEquals(0, runCli(args, folder, settings, ::sample, output::add, ::fail))
         settings.save(true)
         assertTrue(settings.cardOnly())
-        assertEquals(0, runCli(args, folder, settings, ::track, output::add, ::fail))
+        assertEquals(0, runCli(args, folder, settings, ::sample, output::add, ::fail))
         assertEquals(listOf("$id.song.png", "$id.song-2.png"), output.map { Path.of(it).fileName.toString() })
         val full = ImageIO.read(Path.of(output.first()).toFile())
         val card = ImageIO.read(Path.of(output.last()).toFile())
@@ -70,10 +176,165 @@ class WindowsTest {
         }
     }
 
+    /** 直接通过命令行入口检查三种资源的自动识别、歌单强制版式、两种导出范围和重名保护。 */
+    @Test fun cliSelectsLayoutAndFileNames() {
+        val output = mutableListOf<String>()
+        val args = listOf(
+            arrayOf(album.url + "?si=test"), arrayOf(playlist.url), arrayOf("--cover", playlist.url),
+            arrayOf("--list", playlist.url), arrayOf("--cover", playlist.url), arrayOf(album.url)
+        )
+        args.forEachIndexed { index, input ->
+            if (index == 3) settings.save(true)
+            assertEquals(0, runCli(input, folder, settings, ::sample, output::add, ::fail))
+        }
+        val expected = listOf(
+            "$id.album.png", "$id.playlist.png", "$id.playlist-2.png",
+            "$id.playlist-3.png", "$id.playlist-4.png", "$id.album-2.png"
+        )
+        assertEquals(expected, output.map { Path.of(it).fileName.toString() })
+        val sizes = listOf(1080 to 1920, 1080 to 1080, 1080 to 1920, 1000 to 1000, 954 to 1296, 954 to 1296)
+        sizes.forEachIndexed { index, (w, h) -> checkPng(Files.readAllBytes(Path.of(output[index])), w, h) }
+        // 留下完全离线的样张，便于人工复核文字、圆角与渐变效果。
+        val path = Files.createDirectories(Path.of(System.getProperty("preview.folder")))
+        listOf("album", "playlist-list", "playlist-cover").forEachIndexed { index, name ->
+            Files.write(path.resolve("$name.png"), Files.readAllBytes(Path.of(output[index])))
+        }
+        assertTrue(settings.cardOnly())
+    }
+
+    /** 曲目不可用时给出提示，仍能导出封面。返回同 ID 的其他资源则必须终止。 */
+    @Test fun cliHandlesUnavailableListAndRejectsWrongType() {
+        val noRows = sample(playlist).copy(tracks = emptyList())
+        val warnings = mutableListOf<String>()
+        val files = mutableListOf<String>()
+        assertEquals(0, runCli(arrayOf(playlist.url), folder, settings, { noRows }, files::add, warnings::add))
+        assertTrue(warnings.single().contains("封面"))
+        checkPng(Files.readAllBytes(Path.of(files.single())), 1080, 1920)
+        assertEquals(0, runCli(arrayOf("--cover", playlist.url), folder, settings, { noRows }, files::add, ::fail))
+        assertEquals(1, runCli(arrayOf(album.url), folder, settings, { noRows }, { fail() }, {}))
+        assertEquals(2, temp.root.listFiles()?.size)
+    }
+
+    /** 列表的缩略图与原始顺序一致。头像和缩略图损坏时可使用短列表，并且不能出现其他曲目。 */
+    @Test fun playlistRowsAndOptionalImages() {
+        val item = sample(playlist)
+        val art = Artwork(item)
+        val square = checkPng(art.png(null), 1000, 1000)
+        rowColors.forEachIndexed { index, rgb ->
+            assertEquals(rgb, square.getRGB(90, 390 + 150 * index) and 0xFFFFFF)
+        }
+        assertEquals(0x54A08A, square.getRGB(381, 204) and 0xFFFFFF)
+        assertNotEquals(square.getRGB(960, 50), square.getRGB(960, 900))
+        val corrupt = byteArrayOf(1, 2, 3)
+        val short = item.copy(
+            tracks = listOf(PlaylistTrack("雨后".repeat(100), "唱片公司", corrupt), PlaylistTrack("海风", "乐队")),
+            avatar = corrupt
+        )
+        val preview = checkPng(Artwork(short).png(0), 1080, 1080)
+        assertEquals(preview.getRGB(960, 740), preview.getRGB(130, 740))
+        assertThrows(IllegalArgumentException::class.java) { Artwork(sample(album)).png(0, CardLayout.LIST) }
+        assertThrows(IllegalArgumentException::class.java) {
+            Artwork(item.copy(tracks = emptyList())).png(null, CardLayout.LIST)
+        }
+    }
+
+    /** 缺失曲目时锁定封面版式。下载尚未结束时选择封面，也不能在返回后被默认列表覆盖。 */
+    @Test fun editorUsesAvailableLayout() = runBlocking {
+        val editor = Editor(this) { sample(it).copy(tracks = emptyList()) }
+        editor.edit(playlist.url)
+        editor.awaitPreview()
+        assertTrue(editor.item!!.listUnavailable)
+        editor.changeLayout(CardLayout.LIST)
+        assertEquals(CardLayout.COVER, editor.layout)
+        assertEquals(1920, editor.image?.height)
+        val loading = Editor(this, ::sample)
+        loading.edit(playlist.url)
+        loading.changeLayout(CardLayout.COVER)
+        loading.awaitPreview()
+        assertEquals(CardLayout.COVER, loading.layout)
+        assertEquals(1920, loading.image?.height)
+    }
+
+    /** 版式与范围独立，同一歌单只读取一次。改成同编号的专辑或歌曲也要清除旧图并重新加载。 */
+    @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+    @Test fun editorKeepsLayoutAndPaletteForSameResource() = runBlocking {
+        var requests = 0
+        val editor = Editor(this) { requests++; sample(it) }
+        editor.edit(playlist.url)
+        editor.awaitPreview()
+        assertEquals(CardLayout.LIST, editor.layout)
+        assertEquals(1080, editor.image?.height)
+        val path = Files.createDirectories(Path.of(System.getProperty("preview.folder")))
+        renderComposeScene(930, 680) {
+            MaterialTheme(colorScheme = desktopScheme(false)) { Workspace(editor, null) }
+        }.use { scene ->
+            scene.encodeToData()!!.use { Files.write(path.resolve("editor-playlist.png"), it.bytes) }
+        }
+        editor.choose(1)
+        editor.awaitPreview()
+        val palette = editor.palette
+        editor.save(folder)
+        editor.awaitPreview()
+        assertEquals(folder.resolve("$id.playlist.png"), editor.output)
+        val full = checkPng(Files.readAllBytes(editor.output!!), 1080, 1080)
+        assertEquals(Geometry.tint(palette[1], 50), full.getRGB(540, 8))
+        editor.changeLayout(CardLayout.COVER)
+        assertNull(editor.output)
+        assertNull(editor.image)
+        editor.awaitPreview()
+        assertEquals(1920, editor.image?.height)
+        editor.edit(playlist.url + "?si=new")
+        assertEquals(CardLayout.COVER, editor.layout)
+        editor.setRange(true)
+        editor.awaitPreview()
+        assertEquals(954, editor.image?.width)
+        editor.changeLayout(CardLayout.LIST)
+        editor.awaitPreview()
+        assertEquals(1000, editor.image?.height)
+        editor.setRange(false)
+        editor.awaitPreview()
+        assertSame(palette, editor.palette)
+        assertEquals(1, editor.selected)
+        assertEquals(1, requests)
+        editor.edit(album.url)
+        assertNull(editor.image)
+        editor.awaitPreview()
+        editor.changeLayout(CardLayout.LIST)
+        assertEquals(CardLayout.COVER, editor.layout)
+        assertEquals(1920, editor.image?.height)
+        assertEquals(0, editor.selected)
+        editor.edit(url)
+        editor.awaitPreview()
+        assertTrue(editor.item?.link is SpotifyLink.Track)
+        assertEquals(3, requests)
+    }
+
+    /** 长度刚好达到上限仍可加载，多一个字符则清空输入和旧预览，不能截断后误用旧图。 */
+    @Test fun editorDiscardsOversizedInput() = runBlocking {
+        var requests = 0
+        val editor = Editor(this) { requests++; sample(it) }
+        val allowed = (playlist.url + "?si=").padEnd(Spotify.MAX_INPUT_LENGTH, 'x')
+        editor.edit(allowed)
+        editor.awaitPreview()
+        assertEquals(allowed, editor.link)
+        editor.save(folder)
+        editor.awaitPreview()
+        assertNotNull(editor.output)
+        editor.edit(allowed + "x")
+        assertTrue(editor.link.isEmpty())
+        assertFalse(editor.working)
+        assertNull(editor.resource)
+        assertNull(editor.image)
+        assertNull(editor.output)
+        assertTrue(editor.palette.isEmpty())
+        assertTrue(editor.message.contains("过长"))
+        assertEquals(1, requests)
+    }
+
     /** 多个调用者同时写入同一文件夹时，每次调用都获得独立文件。 */
     @Test fun concurrentSavesHaveDistinctPaths() = runBlocking {
         val names = (1..8).map { index ->
-            async(Dispatchers.IO) { savePng(folder, id, byteArrayOf(index.toByte())) }
+            async(Dispatchers.IO) { savePng(folder, SpotifyLink.Track(id), byteArrayOf(index.toByte())) }
         }.awaitAll()
         assertEquals(8, names.distinct().size)
         assertEquals(8, temp.root.listFiles()?.size)
@@ -84,21 +345,20 @@ class WindowsTest {
     @Test fun malformedArtworkFails() {
         val blank = ByteArrayOutputStream()
         ImageIO.write(BufferedImage(32, 32, BufferedImage.TYPE_INT_ARGB), "png", blank)
-        assertThrows(IllegalArgumentException::class.java) { Artwork(track().copy(cover = blank.toByteArray())) }
-        assertThrows(IOException::class.java) { Artwork(track().copy(title = "文字".repeat(320))) }
-        assertThrows(IOException::class.java) { Artwork(track().copy(cover = byteArrayOf(1, 2, 3))) }
+        assertThrows(IllegalArgumentException::class.java) { Artwork(sample().copy(cover = blank.toByteArray())).png(null) }
+        assertThrows(IOException::class.java) { Artwork(sample().copy(title = "文字".repeat(320))).png(null) }
+        assertThrows(IOException::class.java) { Artwork(sample().copy(cover = byteArrayOf(1, 2, 3))).png(null) }
     }
 
     /** 真实组件离屏绘制一次，并验证切范围、同曲参数修改和清空后的状态。 */
     @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
     @Test fun editorKeepsSelectionAndClearsStalePreview() = runBlocking {
-        val editor = Editor(this, ::track)
+        val editor = Editor(this, ::sample)
         editor.edit(url)
-        withTimeout(10000) { while (editor.working) delay(10) }
-        assertNotNull(editor.message, editor.image)
+        editor.awaitPreview()
         assertTrue(editor.palette.size > 1)
         editor.choose(1)
-        withTimeout(10000) { while (editor.working) delay(10) }
+        editor.awaitPreview()
         editor.edit("$url?si=123")
         assertEquals(1, editor.selected)
         val path = Files.createDirectories(Path.of(System.getProperty("preview.folder")))
@@ -108,15 +368,15 @@ class WindowsTest {
             scene.encodeToData()!!.use { Files.write(path.resolve("editor.png"), it.bytes) }
         }
         editor.setRange(true)
-        withTimeout(10000) { while (editor.working) delay(10) }
+        editor.awaitPreview()
         assertEquals(Geometry.CARD_WIDTH, editor.image?.width)
         editor.setRange(false)
-        withTimeout(10000) { while (editor.working) delay(10) }
+        editor.awaitPreview()
         assertEquals(1, editor.selected)
         assertEquals(Geometry.WIDTH, editor.image?.width)
         editor.edit("")
         assertNull(editor.image)
-        assertNull(editor.song)
+        assertNull(editor.item)
         assertTrue(editor.palette.isEmpty())
     }
 }

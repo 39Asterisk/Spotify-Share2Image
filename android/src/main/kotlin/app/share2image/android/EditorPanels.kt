@@ -87,14 +87,15 @@ internal fun ColorSheet(
 
 /** 导出前明确列出成图尺寸和用途。只有用户选择了具体操作才会写文件或打开分享。 */
 @Composable
-internal fun ExportSheet(frame: Frame, onCancel: () -> Unit, onPick: (Destination) -> Unit) {
+internal fun ExportSheet(request: RenderRequest, onCancel: () -> Unit, onPick: (Destination) -> Unit) {
     ModalBottomSheet(onDismissRequest = onCancel) {
         Column(
             Modifier.verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text("导出 PNG", style = MaterialTheme.typography.titleLarge)
-            Text("${frame.label} · ${frame.dimensions}", style = MaterialTheme.typography.bodyMedium)
+            Text("${request.frame.label} · ${request.frame.dimensions(request.layout)}",
+                style = MaterialTheme.typography.bodyMedium)
             Text("请仅导出你有权使用的内容", style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             Destination.entries.forEach { destination ->

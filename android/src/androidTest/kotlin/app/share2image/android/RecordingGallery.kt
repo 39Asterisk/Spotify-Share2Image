@@ -16,7 +16,11 @@ import java.io.File
  * 一个只模拟相册写入过程的接收器。不会安装为系统组件，也不会访问手机相册。
  * 实际 PNG 写入测试自己的临时文件。通过记录调用顺序，验证成功发布和失败清理。
  */
-internal class RecordingGallery(private val file: File, private val failPublish: Boolean) : ContentProvider() {
+internal class RecordingGallery(
+    private val file: File,
+    private val expectedName: String,
+    private val failPublish: Boolean
+) : ContentProvider() {
     private val entry = "content://share2image-test/pending/1".toUri()
     val calls = mutableListOf<String>()
 
@@ -42,7 +46,7 @@ internal class RecordingGallery(private val file: File, private val failPublish:
         check(values.getAsInteger(MediaStore.Images.Media.IS_PENDING) == 1)
         check(values.getAsString(MediaStore.Images.Media.RELATIVE_PATH) == "Pictures/Share2Image")
         check(values.getAsString(MediaStore.Images.Media.MIME_TYPE) == "image/png")
-        check(values.getAsString(MediaStore.Images.Media.DISPLAY_NAME).endsWith(".song.png"))
+        check(values.getAsString(MediaStore.Images.Media.DISPLAY_NAME) == expectedName)
         calls += "创建"
         return entry
     }

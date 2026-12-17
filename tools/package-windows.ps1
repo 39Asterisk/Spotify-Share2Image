@@ -14,13 +14,10 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $cache = Join-Path $root '.tools/installer'
 $app = Join-Path $root 'dist/windows/Share2Image'
+. (Join-Path $root 'installer/ImageFiles.ps1')
 
-# 只有完整的应用目录才能生成安装包。尤其不能漏掉命令行或 Java 运行库。
-foreach ($file in 'Share2Image.exe', 'ssti.exe', 'app/Share2Image.cfg', 'app/ssti.cfg', 'runtime/bin/server/jvm.dll') {
-    if (-not (Test-Path -LiteralPath (Join-Path $app $file) -PathType Leaf)) {
-        throw "应用缺少 $file，请先编译 Windows 客户端。"
-    }
-}
+# 先检查清单与哈希，缺文件或内容变化时不下载工具、不生成安装包。
+$entries = Get-ShareImageInstallerEntries $app (Join-Path $root '.build/windows/installer-files.json')
 [void](New-Item -Path $cache -ItemType Directory -Force)
 
 # 若本地文件未通过校验就停止。这样能在网络中断或文件内容变化时避免运行错误的编译器。
@@ -49,6 +46,12 @@ if ($LASTEXITCODE -ne 0) { throw '无法解压 Inno Setup。' }
 
 # 开始编译。只有退出码为零且安装包存在时才输出校验值，避免上一次的旧文件被当成新包。
 $compiler = Join-Path $cache 'tools/ISCC.exe'
-& $compiler /Qp (Join-Path $root 'installer/Share2Image.iss')
-if ($LASTEXITCODE -ne 0) { throw '安装包编译失败，请检查上面的第一条错误。' }
+$include = Join-Path $root ('.build/windows/' + [guid]::NewGuid().ToString('N') + '.iss')
+try {
+    $entries | Set-Content -LiteralPath $include -Encoding utf8BOM
+    & $compiler /Qp "/DImageFiles=$include" (Join-Path $root 'installer/Share2Image.iss')
+    if ($LASTEXITCODE -ne 0) { throw '安装包编译失败，请检查上面的第一条错误。' }
+} finally {
+    if (Test-Path -LiteralPath $include) { Remove-Item -LiteralPath $include }
+}
 Get-FileHash -LiteralPath (Join-Path $root 'dist/Share2Image-Setup.exe')

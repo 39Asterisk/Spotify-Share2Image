@@ -12,7 +12,7 @@ private const val SONG = "1c8gk2PeTE04A1pIDH9YMk"
 private const val ADDRESS = "https://open.spotify.com/track/$SONG"
 
 /** 验证一段操作确实抛出了预期的异常，防止把其他错误误当作测试通过。 */
-private inline fun <reified T : Throwable> rejects(block: () -> Unit) {
+internal inline fun <reified T : Throwable> rejects(block: () -> Unit) {
     val failure = runCatching(block).exceptionOrNull()
     check(failure is T) { "应抛出 ${T::class.java.simpleName}，实际为 $failure" }
 }
@@ -21,7 +21,8 @@ private inline fun <reified T : Throwable> rejects(block: () -> Unit) {
 private fun checkAddresses() {
     val valid = listOf(
         ADDRESS, "$ADDRESS/", "$ADDRESS?si=abc&src=link&sci=spotify%3Acard-config%3A123",
-        "来听听这首歌 $ADDRESS。", ADDRESS.replace("/track", "/intl-zh/track")
+        "来听听这首歌 $ADDRESS。", "分享$ADDRESS", ADDRESS.replace("/track", "/intl-zh/track"),
+        "$ADDRESS?si=abc,def", "分享（$ADDRESS?si=a，）", "$ADDRESS?si=a&src=https%3A%2F%2Fexample.org"
     )
     valid.forEach { check(Spotify.parse(it) == SONG) }
     val invalid = listOf(
@@ -31,6 +32,39 @@ private fun checkAddresses() {
         ADDRESS.replace("open.", "name@open."), "$ADDRESS/extra", "not$ADDRESS", "http://example.org/$ADDRESS"
     )
     invalid.forEach { rejects<IllegalArgumentException> { Spotify.parse(it) } }
+
+    // 第一个网址的查询或片段可能把后面的网址整个吞掉。分隔符两边都没有空格时也必须拒绝。
+    val second = "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT?si=two"
+    for (separator in listOf("", ",", "，", "、", ";", "；", "\n")) {
+        rejects<IllegalArgumentException> { Spotify.parse("$ADDRESS?si=one$separator$second") }
+        rejects<IllegalArgumentException> { Spotify.parse("$ADDRESS#one$separator$ADDRESS") }
+        rejects<IllegalArgumentException> { Spotify.parseLink("$ADDRESS?si=one$separator$second") }
+    }
+    rejects<IllegalArgumentException> { Spotify.parseLink("http://other.example/?next=$ADDRESS") }
+    for (url in listOf("分享 $ADDRESS", "$ADDRESS。", "$ADDRESS>其他", "$ADDRESS?si=one$second", "$ADDRESS#http://x")) {
+        rejects<IllegalArgumentException> { Spotify.parseUrl(url) }
+    }
+    check(Spotify.parseUrl("$ADDRESS?next=https%3A%2F%2Fexample.org").url == ADDRESS)
+}
+
+/** 同一 ID 可以指向三种资源。旧版单曲专用函数仍需拒绝非歌曲，通用解析则保留资源种类。 */
+private fun checkResourceLinks() {
+    val track = Spotify.parseLink("$ADDRESS?si=one")
+    check(track is SpotifyLink.Track && track.id == SONG && track.url == ADDRESS)
+    val album = Spotify.parseLink("听专辑 https://open.spotify.com/intl-zh/album/$SONG/?si=abc。")
+    val playlist = Spotify.parseLink("https://open.spotify.com/playlist/$SONG#share")
+    check(album is SpotifyLink.Album && album.id == SONG && album.url == "https://open.spotify.com/album/$SONG")
+    check(playlist is SpotifyLink.Playlist && playlist.id == SONG && playlist.url == "https://open.spotify.com/playlist/$SONG")
+    for (link in listOf(album, playlist)) {
+        rejects<IllegalArgumentException> { Spotify.parse(link.url) }
+        rejects<IllegalArgumentException> { Spotify.parseLink(link.url.dropLast(1)) }
+        rejects<IllegalArgumentException> { Spotify.parseLink(link.url.replace(".com/", ".com.example.org/")) }
+        rejects<IllegalArgumentException> { Spotify.parseLink(link.url + "/extra") }
+        rejects<IllegalArgumentException> { Spotify.parseLink("$ADDRESS?si=x，" + link.url) }
+    }
+    rejects<IllegalArgumentException> { Spotify.parseLink(ADDRESS.replace("/track", "/artist")) }
+    rejects<IllegalArgumentException> { SpotifyLink.Playlist("../track/$SONG") }
+    rejects<IllegalArgumentException> { Spotify.resolve(SONG.dropLast(1)) }
 }
 
 /** 不联网的模拟来源。通过返回不同标签，检查改版、缺失字段和合作艺人。 */
@@ -55,40 +89,71 @@ private fun checkMetadata() {
         <meta name='music:musician_description' content='乙'>
         <meta property='og:description' content='乐队 · 专辑 · Song'>
     """.trimIndent()
-    val track = TrackLoader(FakeSource(html)).load(SONG)
+    val link = SpotifyLink.Track(SONG)
+    val loader: SpotifyLoader<SpotifyLink.Track, Track> = TrackLoader(FakeSource(html))
+    val track = loader.load(link)
     check(track.title == "A & B" && track.artist == "甲, 乙")
     val fallback = html.replace("music:musician_description", "unrelated")
-    check(TrackLoader(FakeSource(fallback)).load(SONG).artist == "乐队")
+    check(TrackLoader(FakeSource(fallback)).load(link).artist == "乐队")
+    // 地址的地区前缀和分享参数允许不同，但每条声明都必须指向同一个对象。
+    val canonical = """<link rel="canonical" href="${ADDRESS.replace("/track", "/intl-zh/track")}?si=x">"""
+    val same = html + canonical + """<meta property="og:type" content="music.song">"""
+    check(TrackLoader(FakeSource(same)).load(link).id == SONG)
+    val wrong = canonical.replace("/track/", "/album/")
     val invalidPages = listOf(
+        html + wrong, html.replace("og:url", "missing") + wrong,
+        html + """<meta property="og:url" content="$ADDRESS/extra">""",
+        same + """<meta property="og:type" content="music.playlist">""",
+        html.replace(ADDRESS, "分享 $ADDRESS"),
         "", html.replace(SONG, SONG.reversed()), html.replace("i.scdn.co", "example.com"),
         html.replace("og:title", "missing"), html.replace("og:image", "missing"),
         html.replace("https://i.scdn.co", "http://i.scdn.co"),
         html.replace("i.scdn.co", "i.scdn.co.example.org"),
-        html.replace("甲", "甲".repeat(1025))
+        html.replace("甲", "甲".repeat(1025)),
+        html.replace("/track/", "/album/"), html.replace("/track/", "/playlist/")
     )
     for (wrong in invalidPages) {
-        rejects<IOException> { TrackLoader(FakeSource(wrong)).load(SONG) }
+        rejects<IOException> { TrackLoader(FakeSource(wrong)).load(link) }
+    }
+}
+
+/** 在最后一次读取返回时模拟用户取消，确保结束标签和文件末尾都不会绕过中断检查。 */
+private fun checkInterruptedRead(payload: Payload) {
+    val stream = object : ByteArrayInputStream("内容</head>".toByteArray()) {
+        /** 单曲读到头部即可完成，其他资源只有读到 EOF 才会结束。 */
+        override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+            val count = super.read(buffer, offset, length)
+            if (payload == Payload.TRACK_HEAD || count == -1) Thread.currentThread().interrupt()
+            return count
+        }
+    }
+    try {
+        rejects<InterruptedIOException> { PublicHttp.readLimited(stream, payload, System.nanoTime()) }
+    } finally {
+        Thread.interrupted()
     }
 }
 
 /** 模拟跨块截断、响应过大、超时和取消，不需要真的等待服务器超时。 */
 private fun checkReads() {
+    checkInterruptedRead(Payload.COVER)
+    checkInterruptedRead(Payload.TRACK_HEAD)
     val split = " ".repeat(8190) + "</head>" + "无需读取的正文"
-    val head = PublicHttp.readLimited(split.byteInputStream(), true, System.nanoTime())
+    val head = PublicHttp.readLimited(split.byteInputStream(), Payload.TRACK_HEAD, System.nanoTime())
     check(String(head, Charsets.UTF_8).endsWith("</head>"))
     // HTML 结束标签刚好压线时可接受，多一个字节就必须拒绝。
     val atLimit = " ".repeat(1024 * 1024 - 7) + "</head>"
-    check(PublicHttp.readLimited(atLimit.byteInputStream(), true, System.nanoTime()).size == atLimit.length)
-    rejects<IOException> { PublicHttp.readLimited((" " + atLimit).byteInputStream(), true, System.nanoTime()) }
-    rejects<IOException> { PublicHttp.readLimited(ByteArrayInputStream(ByteArray(1024 * 1024 + 1)), true, System.nanoTime()) }
-    rejects<IOException> { PublicHttp.readLimited("".byteInputStream(), false, System.nanoTime()) }
+    check(PublicHttp.readLimited(atLimit.byteInputStream(), Payload.TRACK_HEAD, System.nanoTime()).size == atLimit.length)
+    rejects<IOException> { PublicHttp.readLimited((" " + atLimit).byteInputStream(), Payload.TRACK_HEAD, System.nanoTime()) }
+    rejects<IOException> { PublicHttp.readLimited(ByteArrayInputStream(ByteArray(1024 * 1024 + 1)), Payload.TRACK_HEAD, System.nanoTime()) }
+    rejects<IOException> { PublicHttp.readLimited("".byteInputStream(), Payload.COVER, System.nanoTime()) }
     rejects<SocketTimeoutException> {
-        PublicHttp.readLimited("abc".byteInputStream(), false, System.nanoTime() - 60_000_000_000L)
+        PublicHttp.readLimited("abc".byteInputStream(), Payload.COVER, System.nanoTime() - 60_000_000_000L)
     }
     try {
         Thread.currentThread().interrupt()
         rejects<InterruptedIOException> {
-            PublicHttp.readLimited("abc".byteInputStream(), false, System.nanoTime())
+            PublicHttp.readLimited("abc".byteInputStream(), Payload.COVER, System.nanoTime())
         }
     } finally {
         // 清除测试设置的中断标记，后续测试和实际网络请求才能正常运行。
@@ -116,7 +181,7 @@ private fun checkReference(path: String) {
     check(colors.map { it and 0xFFFFFF } == listOf(0x4A4C4F, 0x1A1A1C, 0x67686B, 0x7C7C84, 0x828488, 0xA2A3A6))
 }
 
-/** 联网测试独立于离线测试，验证两个不同的真实歌曲和封面均可解析，避免误用固定数据。 */
+/** 联网用例覆盖三种公开页面。歌单会更新，只检查曲目可见性、数量上限和封面，不固定曲名。 */
 private fun checkOnline() {
     val examples = mapOf(SONG to "Adele", "4cOdK2wGLETKBW3PvgPWqT" to "Rick Astley")
     for ((id, artist) in examples) {
@@ -125,15 +190,25 @@ private fun checkOnline() {
         check(track.artist.contains(artist) && cover.width > 0 && cover.width == cover.height)
         println("真实链接通过：${track.title} / ${track.artist}，封面 ${cover.width}×${cover.height}")
     }
+    val album = Spotify.load(SpotifyLink.Album("7D2XQNI2pQylrjDB1jsB8J"))
+    val playlist = Spotify.load(SpotifyLink.Playlist("37i9dQZF1DXcBWIGoYBM5M"))
+    check(album.defaultLayout == CardLayout.COVER && album.subtitle.isNotBlank())
+    check(playlist.defaultLayout == CardLayout.LIST && playlist.tracks.size in 1..4)
+    for (item in listOf(album, playlist)) {
+        check(ImageIO.read(item.cover.inputStream()) != null)
+        println("真实${item.link.label}通过：${item.title} / ${item.subtitle}")
+    }
 }
 
 /** 直接运行时只测离线规则。传 --online 会继续访问真实链接。 */
 fun main(args: Array<String>) {
     checkAddresses()
+    checkResourceLinks()
+    checkCollections()
     checkMetadata()
     checkReads()
     checkPalette()
-    println("离线解析、输入边界、分享信息和取色测试通过。")
+    println("单曲、专辑、歌单、版式回退、图片域名、读取边界和取色测试通过。")
     args.firstOrNull { it != "--online" }?.let(::checkReference)
     if ("--online" in args) checkOnline()
 }

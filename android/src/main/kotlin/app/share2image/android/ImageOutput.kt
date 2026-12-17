@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
 import androidx.core.content.FileProvider
+import app.share2image.core.SpotifyLink
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import java.io.File
@@ -30,11 +31,11 @@ internal object ImageOutput {
     }
 
     /** Android 10 及以上通过系统相册写文件，不申请整个存储空间的读写权限。 */
-    suspend fun save(context: Context, image: Bitmap, id: String) {
+    suspend fun save(context: Context, image: Bitmap, link: SpotifyLink) {
         val resolver = context.contentResolver
         // insert 创建新条目，重名由系统分配新文件名，不会覆盖已有图片。
         val values = ContentValues().apply {
-            put(MediaStore.Images.Media.DISPLAY_NAME, "$id.song.png")
+            put(MediaStore.Images.Media.DISPLAY_NAME, "${link.id}.${link.fileTag}.png")
             put(MediaStore.Images.Media.MIME_TYPE, MIME)
             put(MediaStore.Images.Media.RELATIVE_PATH, directory)
             put(MediaStore.Images.Media.IS_PENDING, 1)
@@ -75,11 +76,11 @@ internal object ImageOutput {
     }
 
     /** 使用随机文件名避免两次分享互相覆盖。返回 content:// 地址，不向接收方暴露本机路径。 */
-    suspend fun prepareShare(context: Context, image: Bitmap, id: String): Uri {
+    suspend fun prepareShare(context: Context, image: Bitmap, link: SpotifyLink): Uri {
         val folder = File(context.cacheDir, "share-images")
         if (!folder.isDirectory && !folder.mkdirs()) throw IOException("无法创建图片缓存")
         removeExpiredFiles(folder)
-        val target = File(folder, "$id-${UUID.randomUUID()}.png")
+        val target = File(folder, "${link.id}-${UUID.randomUUID()}.${link.fileTag}.png")
         var ready = false
         try {
             currentCoroutineContext().ensureActive()

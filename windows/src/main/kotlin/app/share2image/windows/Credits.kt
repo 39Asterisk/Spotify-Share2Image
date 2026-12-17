@@ -11,27 +11,36 @@ import org.jetbrains.skia.paragraph.ParagraphStyle
 import org.jetbrains.skia.paragraph.TextStyle
 import java.io.IOException
 import app.share2image.core.Geometry
+import app.share2image.core.ListGeometry
 
 /** 让 Skia 按完整字形排版和换行，支持中英文混排、组合字符及系统字体回退。 */
-private fun paragraph(fonts: FontCollection, text: String, size: Int, title: Boolean): Paragraph {
+private fun paragraph(
+    fonts: FontCollection, text: String, size: Int, bold: Boolean,
+    color: Int = if (bold) Color.WHITE else Color.makeRGB(191, 193, 200),
+    width: Float = Geometry.COVER_SIZE.toFloat(), singleLine: Boolean = false
+): Paragraph {
     TextStyle().use { style ->
         style.fontFamilies = arrayOf("Segoe UI", "Microsoft YaHei UI", "Segoe UI Emoji")
-        style.fontStyle = if (title) FontStyle.BOLD else FontStyle.NORMAL
+        style.fontStyle = if (bold) FontStyle.BOLD else FontStyle.NORMAL
         style.fontSize = size.toFloat()
-        style.color = if (title) Color.WHITE else Color.makeRGB(191, 193, 200)
+        style.color = color
         ParagraphStyle().use { options ->
             options.textStyle = style
+            if (singleLine) {
+                options.maxLinesCount = 1
+                options.ellipsis = "…"
+            }
             ParagraphBuilder(options, fonts).use { builder ->
-                return builder.addText(text).build().layout(Geometry.COVER_SIZE.toFloat())
+                return builder.addText(text).build().layout(width)
             }
         }
     }
 }
 
-/** 在封面与标识之间居中放置歌名和艺人。文字超长时逐档缩小，仍放不下就明确报错。 */
+/** 在封面与标识之间居中放置标题和署名。文字超长时逐档缩小，仍放不下就明确报错。 */
 internal fun drawCredits(canvas: Canvas, title: String, artist: String) {
-    require(title.isNotBlank() && artist.isNotBlank()) { "缺少歌名或艺人，无法生成卡片。" }
-    require(title.length <= 1024 && artist.length <= 1024) { "歌曲信息过长，无法放入卡片。" }
+    require(title.isNotBlank() && artist.isNotBlank()) { "缺少标题或署名，无法生成卡片。" }
+    require(title.length <= 1024 && artist.length <= 1024) { "标题或署名过长，无法放入卡片。" }
     FontCollection().use { fonts ->
         fonts.setDefaultFontManager(FontMgr.default)
         for (size in listOf(72, 66, 60, 54, 48, 42, 36, 30)) {
@@ -41,7 +50,7 @@ internal fun drawCredits(canvas: Canvas, title: String, artist: String) {
                     val space = Geometry.TEXT_BOTTOM - Geometry.TEXT_TOP
                     if (total <= space && maxOf(name.longestLine, singer.longestLine) <= Geometry.COVER_SIZE + 1) {
                         if (name.unresolvedGlyphsCount > 0 || singer.unresolvedGlyphsCount > 0) {
-                            throw IOException("当前系统缺少显示歌名或艺人所需的字体。")
+                            throw IOException("当前系统缺少显示标题或署名所需的字体。")
                         }
                         val top = Geometry.TEXT_TOP + (space - total) / 2
                         name.paint(canvas, Geometry.INSET, top)
@@ -52,5 +61,24 @@ internal fun drawCredits(canvas: Canvas, title: String, artist: String) {
             }
         }
     }
-    throw IOException("歌名或艺人过长，无法完整放入卡片。")
+    throw IOException("标题或署名过长，无法完整放入卡片。")
+}
+
+/** 列表每一行的高度固定。先缩小较长的文字，仍然过长时由 Skia 按字形省略，避免挤占下一行。 */
+internal fun Canvas.listLine(
+    fonts: FontCollection, text: String, left: Float, centerY: Float, size: Int,
+    color: Int = Color.WHITE, bold: Boolean = false, centered: Boolean = false
+) {
+    val width = if (centered) ListGeometry.THUMB else ListGeometry.SIDE - left - ListGeometry.INSET
+    val line = text.replace('\r', ' ').replace('\n', ' ')
+    val minimum = maxOf(size - 12, 28)
+    for (step in intArrayOf(size, (size + minimum) / 2, minimum)) {
+        paragraph(fonts, line, step, bold, color, width, singleLine = true).use { label ->
+            if (label.maxIntrinsicWidth <= width || step == minimum) {
+                val x = if (centered) left + (width - label.longestLine) / 2 else left
+                label.paint(this, x, centerY - label.height / 2)
+                return
+            }
+        }
+    }
 }
