@@ -2,9 +2,11 @@
 [Setup]
 AppId={{98C075AE-B15F-4772-9B16-1C848CC7B762}
 AppName=Share2Image
-AppVersion=0.1.1
-VersionInfoVersion=0.1.1.0
-VersionInfoProductVersion=0.1.1.0
+AppVersion=1.0.0-Release
+VersionInfoVersion=1.0.0.0
+VersionInfoProductVersion=1.0.0.0
+VersionInfoTextVersion={#SetupSetting("AppVersion")}
+VersionInfoProductTextVersion={#SetupSetting("AppVersion")}
 DefaultDirName={localappdata}\Programs\Share2Image
 UsePreviousAppDir=no
 DisableDirPage=yes
@@ -31,9 +33,14 @@ Name: "chinesesimp"; MessagesFile: "..\.tools\installer\ChineseSimplified.isl"
 Name: "desktopicon"; Description: "创建桌面快捷方式"; Flags: unchecked
 Name: "addpath"; Description: "将 ssti 命令添加到当前用户的 PATH（新开终端生效）"
 
+[InstallDelete]
+; 从依赖系统框架的旧版升级时，仅移除已经废弃的私有引导库。
+Type: files; Name: "{app}\app\Microsoft.WindowsAppRuntime.Bootstrap.dll"
+
 [Files]
 ; 打包脚本从构建清单生成逐个文件的来源与安装路径，避免夹带试用时留下的图片等文件。
 #include ImageFiles
+Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\licenses\*"; DestDir: "{app}\licenses"; Flags: ignoreversion recursesubdirs
 
 [Icons]

@@ -37,12 +37,9 @@ internal object PublicHttp : TrackSource, CollectionSource {
         return String(download(url, Payload.TRACK_HEAD), Charsets.UTF_8)
     }
 
-    /** 使用固定的中文地区前缀，避免专辑艺人在默认英文页面上显示为拼音。 */
-    override fun readCollection(link: SpotifyLink): String {
-        val canonical = URI(link.url)
-        val url = canonical.resolve("/intl-zh" + canonical.path)
-        return String(download(url, Payload.COLLECTION), Charsets.UTF_8)
-    }
+    /** 专辑和歌单通过 Accept-Language 请求中文，直接访问规范网址，省去地区前缀跳转。 */
+    override fun readCollection(link: SpotifyLink): String =
+        String(download(URI(link.url), Payload.COLLECTION), Charsets.UTF_8)
 
     /** 读取需要用于成图和取色的主封面。 */
     override fun readCover(url: URI): ByteArray = readImage(url, Payload.COVER)
@@ -89,16 +86,20 @@ internal object PublicHttp : TrackSource, CollectionSource {
             repeat(3) {
                 checkActive(start)
                 val connection = open(current, payload)
+                var reusable = false
                 try {
                     val code = connection.responseCode
                     if (code in listOf(301, 302, 303, 307, 308)) {
                         current = redirect(initial, current, connection.getHeaderField("Location"), payload.isPage)
                     } else {
                         if (code != 200) throw httpError(code, kind)
-                        return readBody(connection, payload, start)
+                        val bytes = readBody(connection, payload, start)
+                        // 已读完并关闭的响应交给系统复用连接。单曲可能仅读了头部，和错误、跳转一样主动断开。
+                        reusable = payload != Payload.TRACK_HEAD
+                        return bytes
                     }
                 } finally {
-                    connection.disconnect()
+                    if (!reusable) connection.disconnect()
                 }
             }
             throw IOException("获取$kind 时跳转次数过多。")
@@ -121,7 +122,7 @@ internal object PublicHttp : TrackSource, CollectionSource {
             readTimeout = if (payload == Payload.THUMBNAIL) 5000 else READ_MS
             instanceFollowRedirects = false
             useCaches = false
-            setRequestProperty("User-Agent", "Share2Image/0.1.1 (share card preview)")
+            setRequestProperty("User-Agent", "Share2Image/${ProjectInfo.version} (share card preview)")
             setRequestProperty("Accept", if (payload.isPage) "text/html" else "image/jpeg,image/png")
             setRequestProperty("Accept-Language", if (payload == Payload.COLLECTION) "zh-CN,zh;q=0.9,en;q=0.5" else "en-US,en;q=0.8")
             setRequestProperty("Accept-Encoding", "gzip")
@@ -156,7 +157,7 @@ internal object PublicHttp : TrackSource, CollectionSource {
     private fun readBody(connection: HttpsURLConnection, payload: Payload, start: Long): ByteArray {
         val raw = connection.inputStream
         return raw.use {
-            val decoded = if (connection.contentEncoding.equals("gzip", true)) GZIPInputStream(raw) else raw
+            val decoded = if (connection.contentEncoding.equals("gzip", true)) GZIPInputStream(raw, 8192) else raw
             decoded.use { readLimited(it, payload, start) }
         }
     }

@@ -5,7 +5,9 @@
 
 package app.share2image.android
 
+import android.widget.Toast
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -15,11 +17,14 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import app.share2image.core.ProjectInfo
 import java.util.Locale
 
 /** 颜色只在局部主题中生效，外部按钮标签和选中圈仍使用系统动态主题色。 */
@@ -145,6 +150,39 @@ internal fun ThemeSettings(modifier: Modifier, current: Appearance, select: (App
                 Text("保存位置", style = MaterialTheme.typography.bodyLarge)
                 Text(ImageOutput.directory, style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        Text("关于 Share2Image", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+        ProjectCard()
+    }
+}
+
+/** 项目信息分两行展示，长名称可换行。仅在用户点击对应行时交给系统打开链接。 */
+@Composable
+private fun ProjectCard() {
+    val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
+    ElevatedCard(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge) {
+        ProjectInfo.links.forEachIndexed { index, link ->
+            if (index > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth()
+                    .clickable(role = Role.Button, onClickLabel = "打开${link.label}链接") {
+                        try {
+                            uriHandler.openUri(link.url)
+                        } catch (_: RuntimeException) {
+                            Toast.makeText(context, "无法打开链接，请检查是否已启用浏览器。", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(link.label, style = MaterialTheme.typography.bodyLarge)
+                    Text(link.value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+                }
+                Icon(painterResource(R.drawable.ic_link), null, tint = MaterialTheme.colorScheme.primary)
             }
         }
     }

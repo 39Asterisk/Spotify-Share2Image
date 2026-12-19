@@ -11,6 +11,33 @@ import javax.imageio.ImageIO
 private const val SONG = "1c8gk2PeTE04A1pIDH9YMk"
 private const val ADDRESS = "https://open.spotify.com/track/$SONG"
 
+/** 核对设置里的公开链接。发布时还要让界面、GitHub 标签和安装包的版本保持一致。 */
+private fun checkProjectInfo() {
+    val repo = "39Asterisk/Spotify-Share2Image"
+    val home = "https://github.com/$repo"
+    val tag = ProjectInfo.TAG
+    check(ProjectInfo.RELEASE_NAME.matches(Regex("""v\d+\.\d+\.\d+(?:-Release)?""")))
+    check(tag == ProjectInfo.RELEASE_NAME.lowercase())
+    check(ProjectInfo.links == listOf(
+        ProjectLink("GitHub 仓库", repo, home),
+        ProjectLink("作者", "39Asterisk", "https://github.com/39Asterisk"),
+        ProjectLink("开源协议", "AGPL-3.0", "$home/blob/$tag/LICENSE"),
+        ProjectLink("版本", ProjectInfo.RELEASE_NAME, "$home/releases/tag/$tag")
+    ))
+    if (System.getenv("GITHUB_REF_TYPE") == "tag") {
+        check(System.getenv("GITHUB_REF_NAME") == tag) { "设置中的版本与 GitHub 标签不一致。" }
+    }
+    val root = System.getProperty("share2image.root") ?: return
+    val version = ProjectInfo.version
+    val numeric = version.removeSuffix("-Release")
+    check(File(root, "android/build.gradle").readText().contains("versionName = '$version'"))
+    check(File(root, "windows/build.ps1").readText().contains("'--app-version', '$numeric'"))
+    val installer = File(root, "installer/Share2Image.iss").readLines()
+    check("AppVersion=$version" in installer)
+    check("VersionInfoVersion=$numeric.0" in installer)
+    check("VersionInfoProductVersion=$numeric.0" in installer)
+}
+
 /** 验证一段操作确实抛出了预期的异常，防止把其他错误误当作测试通过。 */
 internal inline fun <reified T : Throwable> rejects(block: () -> Unit) {
     val failure = runCatching(block).exceptionOrNull()
@@ -19,6 +46,12 @@ internal inline fun <reified T : Throwable> rejects(block: () -> Unit) {
 
 /** 正常分享、地区前缀和无效地址都必须走同一个解析入口。 */
 private fun checkAddresses() {
+    // 完整粘贴和等长替换直接加载。在网址中间或末尾逐字编辑仍需防抖。
+    check(!Spotify.shouldDebounce("", ADDRESS))
+    check(!Spotify.shouldDebounce(ADDRESS, ADDRESS.replace(SONG, SONG.reversed())))
+    check(Spotify.shouldDebounce(ADDRESS.dropLast(1), ADDRESS))
+    check(Spotify.shouldDebounce(ADDRESS.replace("track", "traack"), ADDRESS))
+    check(Spotify.shouldDebounce(ADDRESS.replace("PeTE", "PeXE"), ADDRESS))
     val valid = listOf(
         ADDRESS, "$ADDRESS/", "$ADDRESS?si=abc&src=link&sci=spotify%3Acard-config%3A123",
         "来听听这首歌 $ADDRESS。", "分享$ADDRESS", ADDRESS.replace("/track", "/intl-zh/track"),
@@ -202,13 +235,14 @@ private fun checkOnline() {
 
 /** 直接运行时只测离线规则。传 --online 会继续访问真实链接。 */
 fun main(args: Array<String>) {
+    checkProjectInfo()
     checkAddresses()
     checkResourceLinks()
     checkCollections()
     checkMetadata()
     checkReads()
     checkPalette()
-    println("单曲、专辑、歌单、版式回退、图片域名、读取边界和取色测试通过。")
+    println("项目资料、版本、单曲、专辑、歌单、版式回退、图片域名、读取边界和取色测试通过。")
     args.firstOrNull { it != "--online" }?.let(::checkReference)
     if ("--online" in args) checkOnline()
 }

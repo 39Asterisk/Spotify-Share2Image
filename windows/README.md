@@ -2,7 +2,13 @@
 
 ## 使用
 
+安装版和便携版均自带 Windows App Runtime 1.8.12 x64 和 Java 21 运行时。无需联网安装依赖，程序不会向系统注册共享运行时。请在支持原生标题栏自定义的 Windows 系统上使用。解压便携版时选择新目录，完整保留所有 DLL、语言资源、`app` 和 `runtime` 子目录。文件缺失时请重新完整解压或重装 Share2Image。命令行不初始化 Windows App SDK。
+
+设置齿轮位于最小化按钮左侧。标题栏空白区域可拖动和双击，最小化、最大化、还原、关闭以及窗口外框由系统处理。动画、圆角和分屏菜单随系统版本、窗口状态和用户设置而变化。
+
 打开 **Share2Image**，在「分享链接」中粘贴一条 Spotify 歌曲、专辑或歌单链接。编辑器自动识别类型，只有歌单会显示「导出版式」。选好版式、导出范围和底色后，点击「导出 PNG」选择文件夹，保存成功后可直接打开输出目录。请只导出自己有权使用的内容。
+
+第一次启动图形界面会自动填入《千本桜》并加载预览，点击「清空」即可换成自己的链接。安装版和免安装版共用 `%LOCALAPPDATA%\Share2Image\gui.launched`，这是一个空文件，不记录分享链接。首次运行过旧版的用户升级到带此功能的版本时也会看到一次示例。无法创建标记时跳过示例，命令行设置不受影响。
 
 | 分享内容 | 版式 | 带底图（像素） | 仅卡片（像素） |
 | --- | --- | --- | --- |
@@ -37,19 +43,24 @@ ssti --list https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M
 
 ## 从源码构建
 
-在 Windows x64 上安装 JDK 21、Gradle 9.1 和 PowerShell 7。设置 `JAVA_HOME`，在项目根目录运行以下命令。
+在 Windows x64 上安装 JDK 21、Gradle 9.1、PowerShell 7 和 MSYS2 UCRT64 的 `mingw-w64-ucrt-x86_64-gcc`。设置 `JAVA_HOME`。编译器不在 PATH 或常见安装目录时，将 `CXX` 设为 UCRT64 下 `g++.exe` 的完整路径。在项目根目录运行以下命令。
 
 ```powershell
 pwsh -File .\windows\build.ps1
 ```
 
-如需显式选择开发工具，使用 `-Jdk` 指定 JDK 根目录，使用 `-Gradle` 指定 `gradle.bat`。第一次构建从 Maven Central 和 Google Maven 获取依赖，之后可加 `-Offline` 复用本项目缓存。脚本先运行离线测试，再由 jlink 和 jpackage 生成完整的 `dist/windows/Share2Image/` 目录。发布时保持两个 EXE 与 `app`、`runtime` 子目录在一起。
+如需显式选择开发工具，使用 `-Jdk` 指定 JDK 根目录，使用 `-Gradle` 指定 `gradle.bat`。第一次构建从 Maven Central 和 Google Maven 获取依赖，并从 NuGet 获取经 SHA-512 校验的 Microsoft.WindowsAppSDK.Runtime 1.8.260921001。之后可加 `-Offline` 复用本项目缓存。脚本先运行离线测试，再由 jlink 和 jpackage 生成应用，附带 x64 框架并将免注册 WinRT 清单写入 `Share2Image.exe`。调试原生窗口时应从 `dist/windows/Share2Image/Share2Image.exe` 启动，直接使用 `java.exe` 没有这份清单。
+
+运行 `pwsh -File .\tools\package-windows.ps1` 将从验证过的构建清单生成 `dist/Share2Image-Setup.exe` 与 `dist/Share2Image-Windows-x64-Portable.zip`。离线打包需要事先缓存 Inno Setup 和语言文件。
 
 ## 代码导航
 
 | 文件 | 功能 |
 | --- | --- |
 | `src/main/kotlin/app/share2image/windows/Desktop.kt` | Compose Desktop 主窗口、文件夹选择与等比预览 |
+| `WindowTitleBar.kt`、`src/main/cpp/TitleBar.cpp` | 顶部应用标识与设置、系统按钮保留区、AWT 窗口线程与 Windows App SDK 互操作 |
+| `build-titlebar.ps1` | 编译 x64 JNI 桥接库 |
+| `deploy-runtime.ps1`、`merge-titlebar-manifest.ps1`、`ManifestTool.cs` | 提取自包含组件和许可，合并图形启动器的应用清单并验证激活上下文 |
 | `Options.kt` | 封面色板与独立的命令行设置 |
 | `Editor.kt` | 输入校验、版式和范围切换、取消旧请求、保存和回链 |
 | `Cli.kt` | 校验命令行输入，区分标准输出、标准错误和退出码 |
@@ -61,3 +72,5 @@ pwsh -File .\windows\build.ps1
 离线测试使用生成的示例图片。可在 `.build/windows/app/screens/` 查看编辑器截图 `editor.png`、`editor-playlist.png` 和导出样图 `album.png`、`playlist-list.png`、`playlist-cover.png`。报告位于 `.build/windows/app/reports/tests/test/index.html`。
 
 构建后运行 `pwsh -File .\tools\test-windows.ps1` 可离线检查 `ssti.exe` 的参数和错误处理。加 `-Online` 会联网导出公开歌曲、专辑与歌单，核对版式尺寸、命名和重名处理。
+
+在交互式 Windows 桌面运行 `pwsh -File .\tools\test-window.ps1 -Screenshots -Verbose`，会在隔离的配置目录中打开成品副本，检查模块加载路径、窗口样式、标题栏命中区域、最大化、最小化、还原、窄窗与关闭。可通过 `-Image` 指定刚解压的应用目录。截图只用于检查布局。动画、悬停分屏和跨显示器缩放仍需在桌面上确认。

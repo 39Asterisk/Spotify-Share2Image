@@ -3,11 +3,13 @@ package app.share2image.android
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.core.content.edit
 import androidx.core.net.toUri
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
@@ -21,11 +23,14 @@ class MainActivity : ComponentActivity() {
     // 旋转屏幕时系统重建 Activity，但同一任务的 ViewModel 仍然可用。
     private val editor by lazy { ViewModelProvider(this)[EditorModel::class.java] }
 
-    /** 首次启动时接收外部分享，或在系统回收进程后恢复用户最后编辑的文本。 */
+    /** 优先恢复编辑状态或接收外部分享，只有全新安装后直接打开才加载示例。 */
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        if (!editor.restoreFrom(savedInstanceState)) receive(intent)
+        val example = takeFirstLaunchLink()
+        if (!editor.restoreFrom(savedInstanceState)) {
+            if (example != null) editor.changeLink(example) else receive(intent)
+        }
 
         // 只有页面真正回到前台时才启动系统分享，避免在后台打断用户正在做的事。
         lifecycleScope.launch {
@@ -42,6 +47,23 @@ class MainActivity : ComponentActivity() {
             }
         }
         setContent { ShareEditor(editor, onOpenItem = ::openItem, onDarkChanged = ::adjustSystemBars) }
+    }
+
+    /** 首次进入就记录已启动。即使来自分享、恢复了空输入或下载失败，之后也不再填入示例。 */
+    private fun takeFirstLaunchLink(): String? {
+        val preferences = getPreferences(MODE_PRIVATE)
+        if (preferences.contains("launched")) return null
+        preferences.edit { putBoolean("launched", true) }
+        if (intent?.action != Intent.ACTION_MAIN) return null
+
+        // 旧版没有启动标记。用安装时间排除覆盖升级，读取失败时保持输入框为空。
+        val info = try {
+            @Suppress("DEPRECATION")
+            packageManager.getPackageInfo(packageName, 0)
+        } catch (_: PackageManager.NameNotFoundException) {
+            return null
+        }
+        return firstInstallLink(info.firstInstallTime, info.lastUpdateTime)
     }
 
     /** 应用可以单独切换深浅色。让状态栏和导航图标与当前页面保持对比，避免看不清时间和电量。 */

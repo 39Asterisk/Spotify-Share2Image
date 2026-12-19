@@ -26,8 +26,13 @@ function Assert-ImageRejected([string] $reason) {
 
 try {
     [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($manifest))
+    $nativeFiles = @('app\TitleBridge.dll', 'app\WindowsAppSDK-License.txt', 'app\WindowsAppSDK-NOTICE.txt',
+        'Microsoft.WindowsAppRuntime.dll',
+        'Microsoft.Internal.FrameworkUdk.dll', 'Microsoft.UI.Windowing.dll', 'Microsoft.UI.Input.dll',
+        'Microsoft.UI.Windowing.Core.dll', 'CoreMessagingXP.dll', 'Microsoft.UI.pri',
+        'Microsoft.WindowsAppRuntime.pri', 'Microsoft.UI.Xaml.Controls.pri')
     $expected = @('Share2Image.exe', 'ssti.exe', 'app\Share2Image.jar', 'app\Share2Image.cfg',
-        'app\ssti.cfg', 'app\.jpackage.xml', 'runtime\bin\server\jvm.dll', 'runtime\lib\modules')
+        'app\ssti.cfg', 'app\.jpackage.xml', 'runtime\bin\server\jvm.dll', 'runtime\lib\modules') + $nativeFiles
     foreach ($path in $expected) { Write-TestImageFile $path }
     Assert-ImageRejected '缺少构建清单'
     Save-ShareImageManifest $image $manifest
@@ -47,6 +52,19 @@ try {
     if ($script -notcontains '#include ImageFiles' -or $script -match '^Source: .*\\dist\\') {
         throw '安装器必须使用清单，不能额外扫描成品目录。'
     }
+    # 验证 ZIP 只包含与安装版相同的应用文件及许可，也要保留隐藏文件和语言目录。
+    [void][IO.Directory]::CreateDirectory("$test/licenses")
+    Copy-Item -LiteralPath "$root/LICENSE" -Destination "$test/LICENSE"
+    Copy-Item -LiteralPath "$root/licenses/NOTICES.md" -Destination "$test/licenses/NOTICES.md"
+    $zipPath = Join-Path $test 'dist/Share2Image-Windows-x64-Portable.zip'
+    New-ShareImagePortable $image $manifest $test $zipPath
+    $zip = [IO.Compression.ZipFile]::OpenRead($zipPath)
+    try {
+        $wanted = ($expected + 'LICENSE' + 'licenses\NOTICES.md') | ForEach-Object { 'Share2Image/' + $_.Replace('\', '/') }
+        if (Compare-Object $wanted $zip.Entries.FullName) { throw '便携包内容与清单不符。' }
+    } finally {
+        $zip.Dispose()
+    }
 
     if ($Compile) {
         # 锁住无关文件。若编译器意外尝试打包其中任意一项，读取时就会失败。
@@ -54,7 +72,7 @@ try {
         try {
             foreach ($path in $extras) { $handles += [IO.File]::Open((Join-Path $image $path), 'Open', 'Read', 'None') }
             foreach ($path in 'tools/package-windows.ps1', 'installer/Share2Image.iss', 'installer/ImageFiles.ps1',
-                    'windows/packaging/Share2Image.ico', 'licenses/NOTICES.md', '.tools/installer/ChineseSimplified.isl',
+                    'windows/packaging/Share2Image.ico', '.tools/installer/ChineseSimplified.isl',
                     '.tools/installer/tools.innosetup.6.7.3.nupkg') {
                 [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName("$test/$path"))
                 Copy-Item -LiteralPath "$root/$path" -Destination "$test/$path"
@@ -65,6 +83,18 @@ try {
         }
     }
     $valid = Get-Content -LiteralPath $manifest -Raw
+    foreach ($native in $nativeFiles) {
+        $incomplete = $valid | ConvertFrom-Json -AsHashtable
+        $incomplete.Remove($native)
+        $incomplete | ConvertTo-Json | Set-Content -LiteralPath $manifest
+        Assert-ImageRejected "清单漏掉 $native"
+    }
+    $mixed = $valid | ConvertFrom-Json -AsHashtable
+    $bootstrap = 'app\Microsoft.WindowsAppRuntime.Bootstrap.dll'
+    Write-TestImageFile $bootstrap
+    $mixed[$bootstrap] = (Get-FileHash -LiteralPath "$image\$bootstrap").Hash
+    $mixed | ConvertTo-Json | Set-Content -LiteralPath $manifest
+    Assert-ImageRejected '清单混入系统运行时引导库'
     $invalid = $valid | ConvertFrom-Json -AsHashtable
     # 在应用目录外放置哈希确实匹配的文件，确保拒绝原因是越界，而非找不到文件或哈希不符。
     Copy-Item -LiteralPath "$image/ssti.exe" -Destination "$test/dist/windows/escape.txt"

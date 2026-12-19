@@ -1,7 +1,12 @@
 package app.share2image.android
 
 import app.share2image.core.CardLayout
+import app.share2image.core.FIRST_LAUNCH_LINK
 import app.share2image.core.SpotifyLink
+
+/** 仅为尚未更新过的新安装提供完整示例链接，未知的安装时间不触发自动加载。 */
+internal fun firstInstallLink(firstInstallTime: Long, lastUpdateTime: Long): String? =
+    if (firstInstallTime > 0 && firstInstallTime == lastUpdateTime) FIRST_LAUNCH_LINK else null
 
 /** 主题偏好只改变应用界面，分享图片仍使用编辑器中确认的底色。 */
 internal enum class Appearance(val label: String) {

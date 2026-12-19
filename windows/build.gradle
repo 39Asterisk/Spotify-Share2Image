@@ -24,10 +24,22 @@ dependencies {
     testImplementation 'junit:junit:4.13.2'
 }
 
+// 这里只生成应用自己的 JNI 库，SDK 框架与 EXE 清单由 jpackage 后处理统一部署。
+def titleBarOutput = layout.buildDirectory.dir('titlebar')
+def nativeJdk = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
+tasks.register('compileTitleBar', Exec) {
+    inputs.files('src/main/cpp/TitleBar.cpp', 'build-titlebar.ps1')
+    inputs.property('compiler', providers.environmentVariable('CXX').orElse('g++'))
+    outputs.file(titleBarOutput.map { it.file('TitleBridge.dll') })
+    commandLine 'pwsh.exe', '-NoProfile', '-File', file('build-titlebar.ps1'),
+        '-Jdk', nativeJdk.get().metadata.installationPath.asFile, '-OutputDirectory', titleBarOutput.get().asFile
+}
+
 // 提前释放 Skiko 绘图库，无需在使用者主目录创建缓存或在首次启动联网。
 def nativeRuntime = configurations.runtimeClasspath.filter { it.name.startsWith('skiko-awt-runtime-') }
 tasks.register('stageWindows', Sync) {
-    dependsOn tasks.jar
+    dependsOn tasks.jar, 'compileTitleBar'
+    from(titleBarOutput) { include 'TitleBridge.dll' }
     from tasks.jar
     from(configurations.runtimeClasspath - nativeRuntime)
     from({ zipTree(nativeRuntime.singleFile) }) { include 'skiko-windows-x64.dll', 'icudtl.dat' }

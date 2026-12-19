@@ -4,6 +4,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asComposeImageBitmap
+import androidx.compose.ui.graphics.asSkiaBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import app.share2image.core.CardLayout
 import app.share2image.core.ShareItem
@@ -11,6 +13,7 @@ import app.share2image.core.Spotify
 import app.share2image.core.SpotifyLink
 import app.share2image.core.layoutFor
 import kotlinx.coroutines.*
+import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.Image
 import java.awt.Desktop
 import java.net.URI
@@ -19,9 +22,6 @@ import java.nio.file.Path
 /** 把解码后的图片独立交给 Compose。原始的临时解码对象用完立即释放。 */
 internal fun bitmap(bytes: ByteArray): ImageBitmap =
     Image.makeFromEncoded(bytes).use { it.toComposeImageBitmap() }
-
-/** 保存与预览成对更新。用户导出时直接写入对应 PNG，避免重新排版。 */
-private class Preview(val bytes: ByteArray, val image: ImageBitmap)
 
 /** 所有界面状态都在主线程更新。网络、图片合成和文件写入交给工作线程。 */
 class Editor(
@@ -42,6 +42,8 @@ class Editor(
         private set
     var cover by mutableStateOf<ImageBitmap?>(null)
         private set
+    var image by mutableStateOf<ImageBitmap?>(null)
+        private set
     var message by mutableStateOf("")
         private set
     var working by mutableStateOf(false)
@@ -52,16 +54,23 @@ class Editor(
         private set
 
     private var art by mutableStateOf<Artwork?>(null)
-    private var preview by mutableStateOf<Preview?>(null)
     private var task: Job? = null
     private val loader = Dispatchers.IO.limitedParallelism(2)
+    private val renderer = Dispatchers.Default.limitedParallelism(1)
 
     val item get() = art?.item
-    val image get() = preview?.image
-    val canRetry get() = resource != null && !working && preview == null
+    val canRetry get() = resource != null && !working && image == null
+
+    /** 编辑器只持有当前预览。界面和保存任务有各自的只读句柄，换色时可以立即释放旧图。 */
+    private fun clearPreview() {
+        image?.asSkiaBitmap()?.close()
+        image = null
+        output = null
+    }
 
     /** 用规范网址同时比较类型和 ID。仅参数变化时保留版式、已选颜色和预览。 */
     fun edit(text: String) {
+        val previous = link
         // 超长文本交给核心返回错误，但不在输入框保留或排版，也不截成可能指向其他资源的半条链接。
         val tooLong = text.length > Spotify.MAX_INPUT_LENGTH
         link = if (tooLong) "" else text
@@ -74,17 +83,18 @@ class Editor(
         }
         if (next != null && resource?.url == next.url) return
         task?.cancel()
+        art?.let { stale -> scope.launch(renderer) { stale.close() } }
         resource = next
         layout = layoutFor(next)
         art = null
+        cover?.asSkiaBitmap()?.close()
         cover = null
-        preview = null
-        output = null
+        clearPreview()
         palette = emptyList()
         selected = 0
         working = false
         message = problem
-        if (next != null) refresh()
+        if (next != null) refresh(Spotify.shouldDebounce(previous, text))
     }
 
     /** 歌单可切换版式。加载期间也可以选择，已有封面和曲目直接复用，不重发请求。 */
@@ -110,65 +120,75 @@ class Editor(
         }
     }
 
-    /** 延迟联网以免每次按键都发出请求。协程取消后，过时的网络或绘图结果无法覆盖新预览。 */
-    fun refresh() {
+    /** 点击重试或只修改绘制选项时无需等待输入。 */
+    fun refresh() = refresh(debounce = false)
+
+    /** 仅逐字输入时等待。切换链接或选色取消协程时，释放未交付的封面和预览。 */
+    private fun refresh(debounce: Boolean) {
         val key = resource ?: return
         task?.cancel()
         working = true
-        preview = null
-        output = null
+        clearPreview()
         message = ""
         task = scope.launch {
+            var pendingArt: Artwork? = null
+            var pendingImage: Bitmap? = null
             try {
                 val current = art ?: run {
-                    delay(300)
+                    if (debounce) delay(300)
                     val loaded = runInterruptible(loader) {
                         val data = resolve(key)
                         require(data.link.url == key.url) { "返回的内容与输入链接不一致。" }
-                        Artwork(data) to bitmap(data.cover)
+                        Artwork(data).also { pendingArt = it }
                     }
-                    art = loaded.first
-                    cover = loaded.second
-                    layout = layoutFor(key, layout, loaded.first.item.tracks.isNotEmpty())
-                    loaded.first
+                    cover = loaded.coverBitmap().asComposeImageBitmap()
+                    art = loaded
+                    pendingArt = null
+                    layout = layoutFor(key, layout, loaded.item.tracks.isNotEmpty())
+                    loaded
                 }
                 val index = if (cardOnly) null else selected
                 val requestedLayout = layout
-                preview = withContext(Dispatchers.Default) {
-                    val bytes = current.png(index, requestedLayout)
-                    Preview(bytes, bitmap(bytes))
+                val rendered = withContext(renderer) {
+                    current.render(index, requestedLayout).also { pendingImage = it }
                 }
+                image = rendered.asComposeImageBitmap()
+                pendingImage = null
                 if (index != null) palette = current.colors
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 if (isActive) message = failureText(e)
             } finally {
+                pendingImage?.close()
+                pendingArt?.close()
                 if (isActive) working = false
             }
         }
     }
 
-    /** 保存前固定资源类型、编号和 PNG。切换链接或版式后不显示旧文件提示。 */
+    /** 保存时只对当前预览的不可变像素编码。切换链接或版式后不显示旧文件提示。 */
     fun save(folder: Path) {
         if (saving) return
         val key = resource ?: return
-        val snapshot = preview ?: return
+        val snapshot = image ?: return
+        // 在切歌前保留像素引用。即使协程在执行前就被取消，完成回调也会释放该引用。
+        val pixels = snapshot.asSkiaBitmap().makeClone()
         saving = true
         message = ""
         output = null
         scope.launch {
             try {
-                val saved = withContext(Dispatchers.IO) { savePng(folder, key, snapshot.bytes) }
-                if (preview === snapshot) output = saved
+                val saved = withContext(Dispatchers.IO) { savePng(folder, key, pixels.pngBytes()) }
+                if (image === snapshot) output = saved
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (preview === snapshot) message = failureText(e)
+                if (image === snapshot) message = failureText(e)
             } finally {
                 saving = false
             }
-        }
+        }.invokeOnCompletion { pixels.close() }
     }
 
     /** 只打开规范的 Spotify 资源地址，或由程序刚写出的图片所在目录。 */

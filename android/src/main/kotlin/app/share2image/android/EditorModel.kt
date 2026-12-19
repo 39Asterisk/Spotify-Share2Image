@@ -120,7 +120,7 @@ internal class EditorModel @JvmOverloads constructor(
         if (state.generation != 0L) return true
         if (saved?.containsKey(KEY_LINK) != true) return false
         changeFrame(if (saved.getBoolean(KEY_CARD)) Frame.CARD else Frame.FULL)
-        changeLink(saved.getString(KEY_LINK).orEmpty())
+        updateLink(saved.getString(KEY_LINK).orEmpty())
         val resource = state.resource ?: return true
         if (resource is SpotifyLink.Playlist) {
             val name = saved.getString(KEY_LAYOUT)
@@ -146,12 +146,15 @@ internal class EditorModel @JvmOverloads constructor(
         if (text.isBlank()) {
             replaceSource("", null, "未收到 Spotify 链接，请重新分享或粘贴网址。")
         } else {
-            changeLink(text)
+            updateLink(text)
         }
     }
 
-    /** 接收输入框的每次变化。非法地址立即清空旧预览，仅跟踪参数变化时不重复联网。 */
-    fun changeLink(text: String) {
+    /** 输入框逐字编辑时短暂等待，粘贴完整网址后直接加载。 */
+    fun changeLink(text: String) = updateLink(text, fromInput = true)
+
+    /** 系统分享和恢复也要先校验链接。非法地址立即清空旧预览，仅跟踪参数变化时不重复联网。 */
+    private fun updateLink(text: String, fromInput: Boolean = false) {
         if (text.length > Spotify.MAX_INPUT_LENGTH) {
             replaceSource("", null, "地址过长，请粘贴单条 Spotify 链接。")
             return
@@ -170,7 +173,7 @@ internal class EditorModel @JvmOverloads constructor(
             state = state.copy(link = text)
             return
         }
-        replaceSource(text, resource, null)
+        replaceSource(text, resource, null, debounce = fromInput && Spotify.shouldDebounce(state.link, text))
     }
 
     /** 只重试失败的阶段。绘图失败时变更预览任务编号，保留原封面和选色，不会重新下载。 */
@@ -186,7 +189,7 @@ internal class EditorModel @JvmOverloads constructor(
     }
 
     /** 取消过时的工作，重置与旧图有关的全部状态，再启动新的请求。 */
-    private fun replaceSource(text: String, resource: SpotifyLink?, error: String?) {
+    private fun replaceSource(text: String, resource: SpotifyLink?, error: String?, debounce: Boolean = false) {
         queryJob?.cancel()
         paletteJob?.cancel()
         val generation = state.generation + 1
@@ -200,8 +203,7 @@ internal class EditorModel @JvmOverloads constructor(
         if (resource == null) return
 
         queryJob = viewModelScope.launch {
-            // 留出短暂的连续输入时间。在此期间重新输入就不会发送多余的请求。
-            delay(300)
+            if (debounce) delay(300)
             try {
                 val item = querySlots.withPermit {
                     val source = runInterruptible(Dispatchers.IO) { resolve(resource) }

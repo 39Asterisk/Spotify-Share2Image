@@ -1,7 +1,13 @@
 package app.share2image.windows
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asSkiaBitmap
 import androidx.compose.ui.renderComposeScene
+import androidx.compose.ui.unit.dp
 import app.share2image.core.CardLayout
 import app.share2image.core.Geometry
 import app.share2image.core.PlaylistTrack
@@ -31,6 +37,36 @@ class WindowsTest {
     private val folder get() = temp.root.toPath()
     private val settingsPath get() = folder.resolve("prefs/settings.properties")
     private val settings get() = CliSettings(settingsPath)
+
+    /** 以原型实测的 125% 为基准，同时覆盖整数及分数缩放、左右两侧的系统保留区域。 */
+    @Test fun captionUsesWindowsInsetsAtEveryScale() {
+        assertEquals(CaptionLayout(32, 0, 140, 34), CaptionLayout.fromPixels(intArrayOf(120, 40, 0, 175, 43)))
+        assertEquals(CaptionLayout(32, 30, 141, 34), CaptionLayout.fromPixels(intArrayOf(96, 32, 30, 141, 34)))
+        assertEquals(CaptionLayout(32, 30, 141, 34), CaptionLayout.fromPixels(intArrayOf(144, 48, 45, 212, 51)))
+        assertEquals(CaptionLayout(32, 0, 141, 34), CaptionLayout.fromPixels(intArrayOf(192, 64, 0, 282, 68)))
+        assertThrows(IllegalArgumentException::class.java) {
+            CaptionLayout.fromPixels(intArrayOf(120, 40, 0, 0, 43))
+        }
+    }
+
+    /** 在常规宽度和窄屏下离屏绘制设置中的项目信息。仅查看设置不应触发打开浏览器。 */
+    @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+    @Test fun projectDetailsRenderOffline() {
+        val path = Files.createDirectories(Path.of(System.getProperty("preview.folder")))
+        for ((width, dark) in listOf(448 to false, 304 to true)) {
+            renderComposeScene(width, 260) {
+                MaterialTheme(colorScheme = desktopScheme(dark)) {
+                    Surface {
+                        Box(Modifier.padding(24.dp)) {
+                            ProjectDetails { fail("查看设置时不应打开链接") }
+                        }
+                    }
+                }
+            }.use { scene ->
+                scene.encodeToData()!!.use { Files.write(path.resolve("about-$width.png"), it.bytes) }
+            }
+        }
+    }
 
     /** 生成色带封面和不同的纯色缩略图，便于检查取色及曲目排列顺序。 */
     private fun coverBytes(color: Int? = null): ByteArray {
@@ -72,6 +108,41 @@ class WindowsTest {
     private suspend fun Editor.awaitPreview() {
         withTimeout(10_000) { while (working || saving) delay(10) }
         assertNotNull(message, image)
+    }
+
+    /** 初次启动按完整分享链接生成预览。主动清空并重新打开后，不再填充或请求示例。 */
+    @Test fun desktopExampleOnlyLoadsOnce() = runBlocking {
+        val directory = settingsPath.parent
+        val first = Editor(this, ::sample)
+        takeFirstDesktopLink(directory)?.let(first::edit)
+        assertEquals("https://open.spotify.com/track/38mUTswfszVFQ952r89AP8?si=bc4bc19640ea4b77", first.link)
+        first.awaitPreview()
+        assertEquals("https://open.spotify.com/track/38mUTswfszVFQ952r89AP8", first.item?.link?.url)
+        assertFalse(Files.exists(settingsPath))
+        first.edit("")
+        assertTrue(first.link.isEmpty())
+        val next = Editor(this) { error("再次打开不应自动查询歌曲") }
+        takeFirstDesktopLink(directory)?.let(next::edit)
+        assertTrue(next.link.isEmpty())
+        assertNull(next.resource)
+    }
+
+    /** 多个实例同时启动也只发放一个示例，首次预览尚未成功时就应记住启动状态。 */
+    @Test fun concurrentLaunchesLeaveCliSettingsAlone() = runBlocking {
+        settings.save(true)
+        val before = Files.readAllBytes(settingsPath)
+        val links = (1..8).map { async(Dispatchers.IO) { takeFirstDesktopLink(settingsPath.parent) } }.awaitAll()
+        assertEquals(1, links.count { it != null })
+        assertArrayEquals(before, Files.readAllBytes(settingsPath))
+        settings.save(false)
+        assertNull(takeFirstDesktopLink(settingsPath.parent))
+    }
+
+    /** 本地数据路径不可用时照常打开空编辑器，不替换已有的同名文件。 */
+    @Test fun unavailableDesktopStorageSkipsExample() {
+        val occupied = Files.writeString(folder.resolve("occupied"), "保留")
+        assertNull(takeFirstDesktopLink(occupied))
+        assertEquals("保留", Files.readString(occupied))
     }
 
     /** 缺参数、多参数和错误资源必须在任何查询之前返回用法错误。 */
@@ -218,8 +289,7 @@ class WindowsTest {
     /** 列表的缩略图与原始顺序一致。头像和缩略图损坏时可使用短列表，并且不能出现其他曲目。 */
     @Test fun playlistRowsAndOptionalImages() {
         val item = sample(playlist)
-        val art = Artwork(item)
-        val square = checkPng(art.png(null), 1000, 1000)
+        val square = checkPng(Artwork(item).use { it.png(null) }, 1000, 1000)
         rowColors.forEachIndexed { index, rgb ->
             assertEquals(rgb, square.getRGB(90, 390 + 150 * index) and 0xFFFFFF)
         }
@@ -230,12 +300,54 @@ class WindowsTest {
             tracks = listOf(PlaylistTrack("雨后".repeat(100), "唱片公司", corrupt), PlaylistTrack("海风", "乐队")),
             avatar = corrupt
         )
-        val preview = checkPng(Artwork(short).png(0), 1080, 1080)
+        val preview = checkPng(Artwork(short).use { it.png(0) }, 1080, 1080)
         assertEquals(preview.getRGB(960, 740), preview.getRGB(130, 740))
-        assertThrows(IllegalArgumentException::class.java) { Artwork(sample(album)).png(0, CardLayout.LIST) }
+        assertThrows(IllegalArgumentException::class.java) { Artwork(sample(album)).use { it.png(0, CardLayout.LIST) } }
         assertThrows(IllegalArgumentException::class.java) {
-            Artwork(item.copy(tracks = emptyList())).png(null, CardLayout.LIST)
+            Artwork(item.copy(tracks = emptyList())).use { it.png(null, CardLayout.LIST) }
         }
+    }
+
+    /** 解码后可以丢弃原压缩数据。清理绘制缓存后，已交付的内卡和工具栏封面仍能独立使用。 */
+    @Test fun immutableSnapshotsOutliveArtwork() {
+        val item = sample()
+        val art = Artwork(item)
+        item.cover.fill(0)
+        art.coverBitmap().use { cover ->
+            art.use {
+                assertTrue(it.colors.size > 1)
+                it.render(null, CardLayout.COVER)
+            }.use { card ->
+                assertTrue(cover.isImmutable && card.isImmutable)
+                assertEquals(256, ImageIO.read(cover.pngBytes().inputStream()).width)
+                checkPng(card.pngBytes(), 954, 1296)
+            }
+        }
+        assertThrows(IllegalStateException::class.java) { art.render(0, CardLayout.COVER) }
+    }
+
+    /** 保存请求排队后立即更换资源，仍应写入点击时的预览，且不能给新资源显示旧文件路径。 */
+    @Test fun saveEncodesOnlyTheSelectedPreview() = runBlocking {
+        val editor = Editor(this, ::sample)
+        editor.edit(playlist.url)
+        editor.awaitPreview()
+        val initial = editor.image!!.asSkiaBitmap()
+        val cover = editor.cover!!.asSkiaBitmap()
+        editor.choose(1)
+        assertTrue(initial.isClosed)
+        assertFalse(cover.isClosed)
+        editor.awaitPreview()
+        val snapshot = editor.image!!.asSkiaBitmap()
+        assertTrue(snapshot.isImmutable)
+        val expected = snapshot.pngBytes()
+        assertArrayEquals(Artwork(editor.item!!).use { it.png(1, CardLayout.LIST) }, expected)
+        editor.save(folder)
+        editor.edit(album.url)
+        assertTrue(snapshot.isClosed && cover.isClosed)
+        editor.awaitPreview()
+        assertNull(editor.output)
+        assertArrayEquals(expected, Files.readAllBytes(folder.resolve("$id.playlist.png")))
+        assertEquals(1920, editor.image?.height)
     }
 
     /** 缺失曲目时锁定封面版式。下载尚未结束时选择封面，也不能在返回后被默认列表覆盖。 */
@@ -345,9 +457,9 @@ class WindowsTest {
     @Test fun malformedArtworkFails() {
         val blank = ByteArrayOutputStream()
         ImageIO.write(BufferedImage(32, 32, BufferedImage.TYPE_INT_ARGB), "png", blank)
-        assertThrows(IllegalArgumentException::class.java) { Artwork(sample().copy(cover = blank.toByteArray())).png(null) }
-        assertThrows(IOException::class.java) { Artwork(sample().copy(title = "文字".repeat(320))).png(null) }
-        assertThrows(IOException::class.java) { Artwork(sample().copy(cover = byteArrayOf(1, 2, 3))).png(null) }
+        assertThrows(IllegalArgumentException::class.java) { Artwork(sample().copy(cover = blank.toByteArray())).use { it.png(null) } }
+        assertThrows(IOException::class.java) { Artwork(sample().copy(title = "文字".repeat(320))).use { it.png(null) } }
+        assertThrows(IOException::class.java) { Artwork(sample().copy(cover = byteArrayOf(1, 2, 3))).use { it.png(null) } }
     }
 
     /** 真实组件离屏绘制一次，并验证切范围、同曲参数修改和清空后的状态。 */

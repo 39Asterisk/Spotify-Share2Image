@@ -4,9 +4,9 @@ import org.jsoup.nodes.Element
 import java.io.IOException
 import java.io.InterruptedIOException
 import java.net.URI
-import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 
 /** 主封面和可选缩略图的限制不同。测试可以替换整个下载过程，包括失败和缺图场景。 */
 internal interface CollectionSource {
@@ -53,12 +53,10 @@ internal class PlaylistLoader(
         // 用户自定义的歌单描述可以是任意文字，不能直接拿来当创建者昵称。
         val hasOwner = name.isNotBlank() && name.length <= 1000
         val subtitle = if (hasOwner) "$name 创建的歌单" else "Spotify 歌单"
-        val cover = source.readCover(page.coverUrl)
         val rows = rows(page)
         val avatar = if (hasOwner && rows.isNotEmpty()) owner?.thumbnail() else null
-        val pictures = if (includeThumbnails) {
-            thumbnails((rows.mapNotNull { it.image } + listOfNotNull(avatar)).distinct())
-        } else emptyMap()
+        val urls = if (includeThumbnails) (rows.mapNotNull { it.image } + listOfNotNull(avatar)).toSet() else emptySet()
+        val (cover, pictures) = loadPictures(page.coverUrl, urls)
         val tracks = rows.map { PlaylistTrack(it.title, it.artist, pictures[it.image]) }
         return ShareItem(link, page.title, subtitle, cover, tracks, pictures[avatar])
     }
@@ -104,13 +102,16 @@ internal class PlaylistLoader(
         }
     }
 
-    /** 批量等待最多五张小图。单张失败只影响自身，取消整次加载则及时中断其余下载。 */
-    private fun thumbnails(urls: List<URI>): Map<URI, ByteArray?> {
-        if (urls.isEmpty()) return emptyMap()
-        val jobs = urls.map { url ->
-            Callable {
+    /** 让小图与主封面同时下载。主图仍在调用线程读取，不会因小图排队而延迟，也能直接传回错误。 */
+    private fun loadPictures(coverUrl: URI, urls: Set<URI>): Pair<ByteArray, Map<URI, ByteArray?>> {
+        if (Thread.currentThread().isInterrupted) throw InterruptedIOException("已取消读取歌单。")
+        if (urls.isEmpty()) return source.readCover(coverUrl) to emptyMap()
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(12)
+        val jobs = (urls - coverUrl).associateWith { url ->
+            workers.submit<ByteArray?> {
+                if (deadline - System.nanoTime() <= 0) return@submit null
                 try {
-                    source.readThumbnail(url)
+                    source.readThumbnail(url).takeIf { deadline - System.nanoTime() > 0 }
                 } catch (_: IOException) {
                     null
                 } catch (_: SecurityException) {
@@ -120,11 +121,23 @@ internal class PlaylistLoader(
             }
         }
         try {
-            val results = workers.invokeAll(jobs, 12, TimeUnit.SECONDS)
-            return urls.zip(results.map { if (it.isCancelled) null else it.get() }).toMap()
+            val cover = source.readCover(coverUrl)
+            val pictures = urls.associateWith { url ->
+                if (url == coverUrl) return@associateWith cover.takeIf { it.size <= Payload.THUMBNAIL.limit }
+                // 所有小图共享同一个截止时间。即使第一张超时，后面已完成的小图仍然可用。
+                try {
+                    jobs.getValue(url).get(deadline - System.nanoTime(), TimeUnit.NANOSECONDS)
+                } catch (_: TimeoutException) {
+                    null
+                }
+            }
+            return cover to pictures
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
             throw InterruptedIOException("已取消读取歌单。")
+        } finally {
+            // 主图失败、用户换歌或小图超时后，不再为旧歌单占用下载线程。
+            jobs.values.forEach { it.cancel(true) }
         }
     }
 

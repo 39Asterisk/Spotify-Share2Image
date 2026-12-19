@@ -67,6 +67,7 @@ internal object Artwork {
     private const val MAX_DECODED_EDGE = 1536
     private const val PALETTE_EDGE = 512
     private const val LINE_GAP = 6
+    private var brandLogo: Bitmap? = null
 
     /** 主封面必须有效。只为能显示列表的歌单解码头像和前四行缩略图。 */
     fun decode(item: ShareItem): DecodedItem {
@@ -240,27 +241,28 @@ internal object Artwork {
     private fun fitsWidth(text: StaticLayout): Boolean =
         (0 until text.lineCount).all { line -> text.getLineMax(line) <= COVER_SIZE }
 
-    /** 原始标识分辨率很高。先按 1/8 解码，再按双端约定的标识尺寸绘制，避免浪费内存。 */
-    private fun drawBrand(canvas: Canvas, resources: Resources, paint: Paint, list: Boolean) {
+    /** 内置标识在 drawable-nodpi 下且没有主题变体。首次使用按 1/8 解码，后续绘图共享只读位图。 */
+    @Synchronized
+    private fun brand(resources: Resources): Bitmap {
+        brandLogo?.let { return it }
         val options = BitmapFactory.Options().apply {
             inSampleSize = 8
             inScaled = false
         }
-        val logo = requireNotNull(BitmapFactory.decodeResource(resources, R.drawable.spotify_brand, options)) {
+        return requireNotNull(BitmapFactory.decodeResource(resources, R.drawable.spotify_brand, options)) {
             "无法读取应用内置标识。"
+        }.also { brandLogo = it }
+    }
+
+    /** 两种版式使用同一张标识，按各自的尺寸和位置绘制。 */
+    private fun drawBrand(canvas: Canvas, resources: Resources, paint: Paint, list: Boolean) {
+        val rect = if (list) {
+            val edge = ListGeometry.SIDE - ListGeometry.INSET
+            RectF(edge - ListGeometry.BRAND_WIDTH, edge - ListGeometry.BRAND_HEIGHT, edge, edge)
+        } else {
+            RectF(INSET, Geometry.BRAND_TOP, INSET + Geometry.BRAND_WIDTH,
+                Geometry.BRAND_TOP + Geometry.BRAND_HEIGHT)
         }
-        try {
-            val rect = if (list) {
-                val edge = ListGeometry.SIDE - ListGeometry.INSET
-                RectF(edge - ListGeometry.BRAND_WIDTH, edge - ListGeometry.BRAND_HEIGHT, edge, edge)
-            } else {
-                RectF(INSET, Geometry.BRAND_TOP, INSET + Geometry.BRAND_WIDTH,
-                    Geometry.BRAND_TOP + Geometry.BRAND_HEIGHT)
-            }
-            canvas.drawBitmap(logo, null, rect, paint)
-        } finally {
-            // 当前 Canvas 是同步写入软件位图，绘制完成后临时资源可以立即释放。
-            logo.recycle()
-        }
+        canvas.drawBitmap(brand(resources), null, rect, paint)
     }
 }

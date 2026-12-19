@@ -1,5 +1,6 @@
 package app.share2image.windows
 
+import app.share2image.core.FIRST_LAUNCH_LINK
 import app.share2image.core.SpotifyLink
 import java.io.IOException
 import java.nio.charset.CharacterCodingException
@@ -42,20 +43,31 @@ fun savePng(folder: Path, link: SpotifyLink, png: ByteArray): Path {
     }
 }
 
+/** 安装版和免安装版按当前 Windows 用户共用本地数据目录。 */
+private fun appDataDirectory(): Path {
+    val home = System.getenv("LOCALAPPDATA")?.takeIf { it.isNotBlank() }
+        ?: System.getProperty("user.home")
+    return Path.of(home, "Share2Image")
+}
+
+/** 原子创建独立的空标记。并发启动只有一个窗口得到示例，无法写入时跳过以免反复填充。 */
+internal fun takeFirstDesktopLink(directory: Path = appDataDirectory()): String? = try {
+    Files.createDirectories(directory)
+    Files.createFile(directory.resolve("gui.launched"))
+    FIRST_LAUNCH_LINK
+} catch (_: IOException) {
+    null
+} catch (_: SecurityException) {
+    null
+}
+
 /** 编辑器临时选色不写入磁盘。这个文件只管理由用户明确保存的命令行设置。 */
-class CliSettings(path: Path = defaultFile()) {
+class CliSettings(path: Path = appDataDirectory().resolve("settings.properties")) {
     private val path = path.toAbsolutePath().normalize()
 
     companion object {
         // 正常设置只有一行。为手动注释留出空间，同时防止误读很大的文件。
         private const val MAX_SETTINGS_BYTES = 64 * 1024
-
-        /** Windows 使用当前用户的本地应用数据目录。测试时可通过构造参数注入临时路径。 */
-        private fun defaultFile(): Path {
-            val home = System.getenv("LOCALAPPDATA")?.takeIf { it.isNotBlank() }
-                ?: System.getProperty("user.home")
-            return Path.of(home, "Share2Image", "settings.properties")
-        }
     }
 
     /** 同名目录可能存放用户资料。即使它目前是空的，保存设置时也不能替换它。 */

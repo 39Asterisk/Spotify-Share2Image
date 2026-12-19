@@ -2,6 +2,9 @@ package app.share2image.core
 
 import java.io.IOException
 
+/** 两端首次打开时展示同一条完整分享链接，联网时仍由解析器去掉分享参数。 */
+internal const val FIRST_LAUNCH_LINK = "https://open.spotify.com/track/38mUTswfszVFQ952r89AP8?si=bc4bc19640ea4b77"
+
 private val resourceId = Regex("[A-Za-z0-9]{22}")
 
 /** 资源种类和 ID 一起标识分享对象。即使 ID 相同，歌曲、专辑和歌单也不能互相替代。 */

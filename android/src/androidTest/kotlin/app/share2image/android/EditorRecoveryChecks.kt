@@ -8,7 +8,16 @@ import app.share2image.core.layoutFor
 /** 直接在 JVM 上执行恢复逻辑，不依赖 Android SDK、Spotify 网络或测试机。 */
 fun main() {
     checkRecoveryRules()
-    println("Android 三类资源、版式、尺寸、重试、主题与选色恢复、分享快照测试通过。")
+    println("Android 首装示例、三类资源、版式、尺寸、重试、主题与选色恢复、分享快照测试通过。")
+}
+
+/** 首次安装展示原始分享参数，加载使用规范网址。覆盖更新和未知时间都不提供示例。 */
+private fun checkFirstInstallLink() {
+    val example = checkNotNull(firstInstallLink(100, 100))
+    check(example == "https://open.spotify.com/track/38mUTswfszVFQ952r89AP8?si=bc4bc19640ea4b77")
+    check(Spotify.parseLink(example).url == "https://open.spotify.com/track/38mUTswfszVFQ952r89AP8")
+    check(firstInstallLink(100, 101) == null)
+    check(firstInstallLink(0, 0) == null)
 }
 
 /** 只传入偏好值，不读取或写入测试设备上的真实设置。 */
@@ -41,6 +50,7 @@ private fun checkShareSnapshots(playlist: SpotifyLink.Playlist) {
 
 /** 同时供 JVM 和设备测试调用。验证恢复、分享及分阶段重试，避免取色失败时重新下载封面。 */
 internal fun checkRecoveryRules() {
+    checkFirstInstallLink()
     checkAppearanceRecovery()
     val colors = listOf(-101, -102, -103)
     for (full in listOf(true, false)) {

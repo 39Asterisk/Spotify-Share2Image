@@ -1,7 +1,7 @@
 #Requires -Version 7.0
 <#
 .SYNOPSIS
-    将已经生成的 Windows 应用目录封装为带有用户级 PATH 选项的中文安装包。
+    从同一份自包含 Windows 应用清单生成中文安装包和免安装 ZIP。
 .DESCRIPTION
     下载的工具仅在此项目中使用。每次先检查校验值，再从校验通过的压缩包提取编译器。
     首次打包需要联网。后续传入 -Offline 可以避免访问网络。
@@ -54,4 +54,6 @@ try {
 } finally {
     if (Test-Path -LiteralPath $include) { Remove-Item -LiteralPath $include }
 }
-Get-FileHash -LiteralPath (Join-Path $root 'dist/Share2Image-Setup.exe')
+$portable = Join-Path $root 'dist/Share2Image-Windows-x64-Portable.zip'
+New-ShareImagePortable $app (Join-Path $root '.build/windows/installer-files.json') $root $portable
+Get-FileHash -LiteralPath (Join-Path $root 'dist/Share2Image-Setup.exe'), $portable

@@ -14,30 +14,40 @@ import java.nio.ByteOrder
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-/** 两个版式各自缓存一份内容层。切换底色只需重画背景，不重新排版或下载图片。 */
-class Artwork(val item: ShareItem) {
-    init {
-        // 编辑器随后也要解码封面显示在工具栏里，因此在此先校验主图，不能等到首次预览时再检查。
-        decodeCover(item.cover).use { it.checkPixels() }
-    }
-
-    private val portrait by lazy { drawCard(item) }
-    private val list by lazy { drawList(item) }
-    val colors: List<Int> by lazy {
-        val pixels = coverPixels(item.cover)
+/** 主封面只解码一次。两个版式按需缓存不可变的内容层，换色时只需合成背景。 */
+class Artwork(val item: ShareItem) : AutoCloseable {
+    private val cover = decodeCover(item.cover)
+    private val portrait = lazy { drawCard(item, cover) }
+    private val list = lazy { drawList(item, cover) }
+    val colors: List<Int> by lazy(this) {
+        check(!cover.isClosed) { "封面已释放。" }
+        val pixels = coverPixels(cover)
         Palette.forResource(item.link, Palette.extract(pixels))
     }
 
+    /** 共享只读像素，工具栏和绘制缓存各自持有独立的 Skia 句柄。 */
+    @Synchronized
+    internal fun coverBitmap(): Bitmap {
+        check(!cover.isClosed) { "封面已释放。" }
+        return cover.makeClone()
+    }
+
+    /** 命令行只编码最终的合成图。界面预览无需经过 PNG。 */
+    fun png(index: Int?, layout: CardLayout = item.defaultLayout): ByteArray =
+        render(index, layout).use { it.pngBytes() }
+
     /** null 表示仅卡片，不触发取色。歌曲保持原有内卡颜色，专辑和歌单内卡跟随选色。 */
-    fun png(index: Int?, layout: CardLayout = item.defaultLayout): ByteArray {
+    @Synchronized
+    internal fun render(index: Int?, layout: CardLayout): Bitmap {
+        check(!cover.isClosed) { "封面已释放。" }
         val square = layout == CardLayout.LIST
         require(!square || item.canList) { "没有可展示的歌单曲目，请选择封面卡片。" }
-        val layer = if (square) list else portrait
-        if (item.link is SpotifyLink.Track && index == null) return layer
+        val layer = if (square) list.value else portrait.value
+        if (item.link is SpotifyLink.Track && index == null) return layer.makeClone()
         val background = index?.let { colors.getOrNull(it) ?: throw IOException("当前封面没有这个颜色，请重新选择。") }
         val width = layout.width(index == null)
         val height = layout.height(index == null)
-        return makePng(width, height) { canvas ->
+        return makeBitmap(width, height) { canvas ->
             if (background != null) {
                 val radius = if (square) ListGeometry.OUTER_RADIUS else Geometry.OUTER_RADIUS
                 val fill = if (square) Geometry.tint(background, 50) else background
@@ -48,20 +58,34 @@ class Artwork(val item: ShareItem) {
             else if (item.link !is SpotifyLink.Track) {
                 canvas.roundedPanel(Geometry.CARD_WIDTH, Geometry.CARD_HEIGHT, Geometry.CARD_RADIUS, Geometry.tint(background, 30))
             }
-            Image.makeFromEncoded(layer).use { canvas.drawImage(it, 0f, 0f) }
+            Image.makeFromBitmap(layer).use { canvas.drawImage(it, 0f, 0f) }
         }
+    }
+
+    /** 等待正在进行的合成结束再释放缓存。已经交给界面或保存任务的快照仍然有效。 */
+    @Synchronized
+    override fun close() {
+        if (cover.isClosed) return
+        if (portrait.isInitialized()) portrait.value.close()
+        if (list.isInitialized()) list.value.close()
+        cover.close()
     }
 }
 
-/** 离屏绘制的资源都在同一个调用内释放。预览和命令行均可在没有显示器的环境运行。 */
-private fun makePng(width: Int, height: Int, draw: (Canvas) -> Unit): ByteArray {
-    Surface.makeRasterN32Premul(width, height).use { surface ->
-        surface.canvas.clear(Color.TRANSPARENT)
-        draw(surface.canvas)
-        surface.makeImageSnapshot().use { image ->
-            return image.encodeToData(EncodedImageFormat.PNG)?.use { it.bytes }
-                ?: throw IOException("无法编码 PNG 图片。")
+/** 对点击保存时选中的不可变位图编码，不重新绘制或查询当前界面状态。 */
+internal fun Bitmap.pngBytes(): ByteArray = Image.makeFromBitmap(this).use { image ->
+    image.encodeToData(EncodedImageFormat.PNG)?.use { it.bytes } ?: throw IOException("无法编码 PNG 图片。")
+}
+
+/** 直接在预乘透明位图上绘制。完成后冻结像素，调用方持有并管理返回的句柄。 */
+private fun makeBitmap(width: Int, height: Int, draw: (Canvas) -> Unit): Bitmap {
+    Bitmap().use { bitmap ->
+        if (!bitmap.allocN32Pixels(width, height)) throw IOException("无法分配绘图内存。")
+        Canvas(bitmap).use { canvas ->
+            canvas.clear(Color.TRANSPARENT)
+            draw(canvas)
         }
+        return bitmap.setImmutable().makeClone()
     }
 }
 
@@ -87,58 +111,49 @@ private fun Canvas.fit(image: Image, left: Float, top: Float, width: Float, heig
     drawImageRect(image, source, target, sampling, null, true)
 }
 
-/** 对外部图片先检查尺寸，再申请绘图内存。 */
-private fun decodeCover(bytes: ByteArray): Image {
+/** 先检查尺寸再实际解码，防止损坏的压缩流或完全透明的图片留下空白。 */
+private fun decodeCover(bytes: ByteArray): Bitmap {
     val image = try {
         Image.makeFromEncoded(bytes)
     } catch (e: Exception) {
         throw IOException("无法识别封面，请重试。", e)
     }
-    if (image.width !in 1..4096 || image.height !in 1..4096) {
-        image.close()
-        throw IOException("封面尺寸无效或超过 4096 像素。")
-    }
-    return image
-}
-
-/** 即使只导出内卡也要实际解码，避免损坏的压缩流或完全透明的图片留下空白。 */
-private fun Image.checkPixels() {
-    Bitmap.makeFromImage(this).use { bitmap ->
-        if (!isOpaque) {
-            val raw = bitmap.readPixels() ?: throw IOException("无法读取封面像素。")
-            require((3 until raw.size step 4).any { raw[it].toInt() != 0 }) { "图片完全透明。" }
+    image.use {
+        if (image.width !in 1..4096 || image.height !in 1..4096) {
+            throw IOException("封面尺寸无效或超过 4096 像素。")
+        }
+        Bitmap.makeFromImage(image).use { bitmap ->
+            if (!image.isOpaque) {
+                val raw = bitmap.readPixels() ?: throw IOException("无法读取封面像素。")
+                require((3 until raw.size step 4).any { raw[it].toInt() != 0 }) { "图片完全透明。" }
+            }
+            return bitmap.setImmutable().makeClone()
         }
     }
 }
 
 /** 在方形范围内等比画图。半径为边长的一半时就是圆形头像，绘制后恢复原有裁剪区域。 */
-private fun Canvas.squareImage(image: Image, left: Float, top: Float, side: Float, radius: Float) {
+private fun Canvas.squareImage(bitmap: Bitmap, left: Float, top: Float, side: Float, radius: Float) {
     save()
     try {
         clipRRect(RRect.makeXYWH(left, top, side, side, radius), true)
-        fit(image, left, top, side, side)
+        Image.makeFromBitmap(bitmap).use { fit(it, left, top, side, side) }
     } finally {
         restore()
     }
 }
 
 /** 将缩略图转成核心要求的非预乘 ARGB，避免半透明像素被错误当作深色。 */
-private fun coverPixels(bytes: ByteArray): IntArray = decodeCover(bytes).use { image ->
+private fun coverPixels(cover: Bitmap): IntArray = Image.makeFromBitmap(cover).use { image ->
     val scale = min(1f, 512f / maxOf(image.width, image.height))
     val w = (image.width * scale).roundToInt().coerceAtLeast(1)
     val h = (image.height * scale).roundToInt().coerceAtLeast(1)
-    Surface.makeRasterN32Premul(w, h).use { surface ->
-        surface.canvas.clear(Color.TRANSPARENT)
-        surface.canvas.fit(image, 0f, 0f, w.toFloat(), h.toFloat())
-        surface.makeImageSnapshot().use { thumbnail ->
-            Bitmap.makeFromImage(thumbnail).use { bitmap ->
-                val info = ImageInfo(w, h, ColorType.BGRA_8888, ColorAlphaType.UNPREMUL)
-                val raw = bitmap.readPixels(info, w * 4, 0, 0) ?: throw IOException("封面取色失败。")
-                val argb = IntArray(w * h)
-                ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN).asIntBuffer().get(argb)
-                argb
-            }
-        }
+    makeBitmap(w, h) { it.fit(image, 0f, 0f, w.toFloat(), h.toFloat()) }.use { bitmap ->
+        val info = ImageInfo(w, h, ColorType.BGRA_8888, ColorAlphaType.UNPREMUL)
+        val raw = bitmap.readPixels(info, w * 4, 0, 0) ?: throw IOException("封面取色失败。")
+        val argb = IntArray(w * h)
+        ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN).asIntBuffer().get(argb)
+        argb
     }
 }
 
@@ -149,13 +164,11 @@ private val brand by lazy {
 }
 
 /** 竖版沿用原卡片尺寸。单曲直接画出完整内卡，专辑和歌单保留透明背景，合成时再染色。 */
-private fun drawCard(item: ShareItem): ByteArray = makePng(Geometry.CARD_WIDTH, Geometry.CARD_HEIGHT) { canvas ->
+private fun drawCard(item: ShareItem, cover: Bitmap): Bitmap = makeBitmap(Geometry.CARD_WIDTH, Geometry.CARD_HEIGHT) { canvas ->
     if (item.link is SpotifyLink.Track) {
         canvas.roundedPanel(Geometry.CARD_WIDTH, Geometry.CARD_HEIGHT, Geometry.CARD_RADIUS, Color.makeRGB(21, 22, 27))
     }
-    decodeCover(item.cover).use { cover ->
-        canvas.squareImage(cover, Geometry.INSET, Geometry.COVER_TOP, Geometry.COVER_SIZE.toFloat(), Geometry.COVER_RADIUS)
-    }
+    canvas.squareImage(cover, Geometry.INSET, Geometry.COVER_TOP, Geometry.COVER_SIZE.toFloat(), Geometry.COVER_RADIUS)
     drawCredits(canvas, item.title, item.subtitle)
     Image.makeFromEncoded(brand).use { logo ->
         canvas.fit(logo, Geometry.INSET, Geometry.BRAND_TOP, Geometry.BRAND_WIDTH, Geometry.BRAND_HEIGHT)
@@ -179,10 +192,7 @@ private fun Canvas.listBackground(background: Int?) {
 private fun Canvas.optionalPicture(bytes: ByteArray?, x: Float, y: Float, side: Float, radius: Float): Boolean {
     if (bytes == null) return false
     return try {
-        decodeCover(bytes).use { image ->
-            image.checkPixels()
-            squareImage(image, x, y, side, radius)
-        }
+        decodeCover(bytes).use { squareImage(it, x, y, side, radius) }
         true
     } catch (_: Exception) {
         false
@@ -204,9 +214,9 @@ private fun Canvas.fadeLastRow() {
 }
 
 /** 画出方形歌单内容层。复用一套字体，按原始顺序展示最多四首歌，不足四首不补假数据。 */
-private fun drawList(item: ShareItem): ByteArray = with(ListGeometry) {
-    makePng(SIDE, SIDE) { canvas ->
-        decodeCover(item.cover).use { canvas.squareImage(it, INSET, INSET, COVER, 16f) }
+private fun drawList(item: ShareItem, cover: Bitmap): Bitmap = with(ListGeometry) {
+    makeBitmap(SIDE, SIDE) { canvas ->
+        canvas.squareImage(cover, INSET, INSET, COVER, 16f)
         FontCollection().use { fonts ->
             fonts.setDefaultFontManager(FontMgr.default)
             canvas.listLine(fonts, item.title, HEADER_X, TITLE_Y, TITLE_SIZE.toInt(), bold = true)

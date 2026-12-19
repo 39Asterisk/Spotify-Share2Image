@@ -10,41 +10,65 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asComposeImageBitmap
+import androidx.compose.ui.graphics.asSkiaBitmap
+import androidx.compose.ui.awt.ComposeWindow
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Window
-import androidx.compose.ui.window.application
-import androidx.compose.ui.window.rememberWindowState
 import app.share2image.core.CardLayout
 import app.share2image.core.SpotifyLink
 import java.awt.Dimension
 import java.awt.Window as AwtWindow
 import java.nio.file.Path
+import javax.imageio.ImageIO
 import javax.swing.JFileChooser
+import javax.swing.SwingUtilities
+import javax.swing.WindowConstants
 import javax.swing.UIManager
 
 /** Windows 图形入口。文件夹选择器沿用系统样式，编辑区和预览区由 Compose Desktop 绘制。 */
 fun main() {
-    runCatching { UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName()) }
-    application {
-        val icon = remember {
-            Editor::class.java.getResourceAsStream("/share2image.png")?.use {
-                BitmapPainter(bitmap(it.readBytes()))
-            }
-        }
-        Window(
-            onCloseRequest = ::exitApplication, title = "Share2Image", icon = icon,
-            state = rememberWindowState(width = 930.dp, height = 706.dp)
-        ) {
-            LaunchedEffect(window) { window.minimumSize = Dimension(390, 480) }
+    SwingUtilities.invokeLater {
+        runCatching { UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName()) }
+        val frame = ComposeWindow()
+        frame.title = "Share2Image"
+        frame.iconImage = ImageIO.read(Editor::class.java.getResource("/share2image.png"))
+        frame.defaultCloseOperation = WindowConstants.DISPOSE_ON_CLOSE
+        frame.minimumSize = Dimension(390, 480)
+        frame.setSize(930, 706)
+        frame.setLocationRelativeTo(null)
+
+        var settings by mutableStateOf(false)
+        var ready by mutableStateOf(false)
+        val caption = WindowTitleBar(frame) { settings = true }
+        frame.jMenuBar = caption
+        frame.setContent {
+            val dark = isSystemInDarkTheme()
+            SideEffect { caption.useDarkTheme(dark) }
             val scope = rememberCoroutineScope()
             val editor = remember { Editor(scope) }
-            MaterialTheme(colorScheme = desktopScheme(isSystemInDarkTheme())) { Workspace(editor, window) }
+            if (ready) LaunchedEffect(editor) { takeFirstDesktopLink()?.let(editor::edit) }
+            MaterialTheme(colorScheme = desktopScheme(dark)) {
+                Workspace(editor, frame)
+                if (settings) SettingsDialog { settings = false }
+            }
         }
+        frame.addNotify()
+        try {
+            caption.attach()
+        } catch (problem: Throwable) {
+            frame.dispose()
+            if (problem !is Exception && problem !is LinkageError) throw problem
+            reportTitleBarError(null, problem)
+            return@invokeLater
+        }
+        frame.validate()
+        frame.isVisible = true
+        ready = true
     }
 }
 
@@ -67,7 +91,6 @@ internal fun desktopScheme(dark: Boolean): ColorScheme = if (dark) {
 /** 宽窗口使用原型的左右布局。窄窗口改成可滚动的单列，所有操作仍然可达。 */
 @Composable
 internal fun Workspace(editor: Editor, owner: AwtWindow?) {
-    var settings by remember { mutableStateOf(false) }
     var lastFolder by remember { mutableStateOf<Path?>(null) }
     val save: () -> Unit = {
         val chooser = JFileChooser(lastFolder?.toFile()).apply {
@@ -83,7 +106,6 @@ internal fun Workspace(editor: Editor, owner: AwtWindow?) {
     }
     Surface(Modifier.fillMaxSize()) {
         Column {
-            Header { settings = true }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 if (maxWidth < 710.dp) {
@@ -102,31 +124,6 @@ internal fun Workspace(editor: Editor, owner: AwtWindow?) {
                 }
             }
         }
-    }
-    if (settings) SettingsDialog { settings = false }
-}
-
-/** 绘制品牌声波图标和设置入口，编辑器不展示命令行参数或开关。 */
-@Composable
-private fun Header(open: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    Row(
-        Modifier.fillMaxWidth().height(62.dp).padding(horizontal = 24.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Row(
-            Modifier.size(30.dp).background(colors.primary, RoundedCornerShape(9.dp)),
-            horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            listOf(10, 18, 13).forEach { h ->
-                Box(Modifier.width(3.dp).height(h.dp).background(colors.onPrimary, RoundedCornerShape(3.dp)))
-            }
-        }
-        Spacer(Modifier.width(10.dp))
-        Text("Share2Image", fontWeight = FontWeight.Bold, fontSize = 19.sp)
-        Spacer(Modifier.weight(1f))
-        TextButton(onClick = open) { Text("设置") }
     }
 }
 
@@ -218,6 +215,16 @@ private fun Tools(editor: Editor, modifier: Modifier, save: () -> Unit) {
     }
 }
 
+/** 组件可能在编辑器换图后才退出。复制只读句柄共享像素，直到组件不再绘制这张图。 */
+@Composable
+private fun ImageBitmap.forDisplay(): ImageBitmap {
+    val displayed = remember(this) { asSkiaBitmap().makeClone().asComposeImageBitmap() }
+    DisposableEffect(displayed) {
+        onDispose { displayed.asSkiaBitmap().close() }
+    }
+    return displayed
+}
+
 /** 三类资源共用同一个预览摘要。只在界面上省略长文字，成图由各版式自行排版。 */
 @Composable
 private fun ResourceSummary(editor: Editor) {
@@ -225,7 +232,7 @@ private fun ResourceSummary(editor: Editor) {
         val cover = editor.cover
         Box(Modifier.size(60.dp).clip(RoundedCornerShape(9.dp))
             .background(MaterialTheme.colorScheme.surfaceContainer), contentAlignment = Alignment.Center) {
-            if (cover != null) Image(cover, "分享封面", Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+            if (cover != null) Image(cover.forDisplay(), "分享封面", Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
             else Text("♫", fontSize = 28.sp, color = MaterialTheme.colorScheme.primary)
         }
         Spacer(Modifier.width(14.dp))
@@ -273,7 +280,7 @@ private fun Artboard(editor: Editor, modifier: Modifier) {
                 Caption("PNG · $w × $h")
             }
             Box(Modifier.weight(1f).fillMaxWidth().padding(vertical = 18.dp), contentAlignment = Alignment.Center) {
-                if (image != null) Image(image, "预览", Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                if (image != null) Image(image.forDisplay(), "预览", Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
                 else if (editor.working) CircularProgressIndicator()
                 else Caption(if (editor.link.isBlank()) "粘贴分享链接后在这里预览" else "等待有效的分享信息")
             }

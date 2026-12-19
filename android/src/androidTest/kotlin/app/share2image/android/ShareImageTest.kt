@@ -70,13 +70,14 @@ class ShareImageTest : Instrumentation() {
                 val album = ShareItem(SpotifyLink.Album(track.id), "专辑", "艺人", track.cover)
                 val playlist = testPlaylist(track)
                 checkEditorRecovery(track)
+                checkCancelledLoad(track)
                 checkCancelledPalette(playlist)
                 checkLayoutChanges(track, album, playlist)
                 checkExports(track)
                 checkExports(album)
                 checkExports(playlist)
             }
-            result.putString("stream", "已通过解析、分阶段重试、取消过期取色、版式与选色恢复、分享快照、三种资源的八种输出组合、PNG 回读、模拟相册与撤销、分享 URI。")
+            result.putString("stream", "已通过解析、分阶段重试、取消过期下载和取色、版式与选色恢复、分享快照、三种资源的八种输出组合、PNG 回读、模拟相册与撤销、分享 URI。")
             Activity.RESULT_OK
         } catch (failure: Throwable) {
             result.putString("stream", "失败：" + failure.stackTraceToString().take(6000))
@@ -160,6 +161,43 @@ class ShareImageTest : Instrumentation() {
         editor.receiveShare(SpotifyLink.Track(track.id.reversed()).url)
         check(editor.state.confirmedColor == null)
         editor.changeLink("")
+    }
+
+    /** 粘贴 A、编辑一个字符、系统再次分享 A。中间编辑不联网，第一次 A 晚到的错误也不能覆盖新图。 */
+    private suspend fun checkCancelledLoad(track: ShareItem) = withContext(Dispatchers.Main) {
+        val app = targetContext.applicationContext as Application
+        val started = CompletableDeferred<Unit>()
+        val release = CountDownLatch(1)
+        val downloads = AtomicInteger()
+        val editor = EditorModel(app, resolve = {
+            if (downloads.incrementAndGet() == 1) {
+                started.complete(Unit)
+                try {
+                    check(release.await(15, TimeUnit.SECONDS))
+                } catch (_: InterruptedException) {
+                    // 模拟已收到取消信号、仍需一段时间才能结束的阻塞式网络读取。
+                    check(release.await(15, TimeUnit.SECONDS))
+                }
+                throw IOException("过期请求失败")
+            }
+            track
+        })
+        try {
+            editor.changeFrame(Frame.CARD)
+            editor.changeLink(track.link.url)
+            withTimeout(10_000) { started.await() }
+            val pending = editor.viewModelScope.coroutineContext.job.children.toList()
+            check(pending.isNotEmpty())
+            editor.changeLink(track.link.url.dropLast(1) + "Z")
+            editor.receiveShare(track.link.url)
+            editor.awaitWork()
+            val loaded = checkNotNull(editor.state.item)
+            release.countDown()
+            withTimeout(10_000) { pending.joinAll() }
+            check(downloads.get() == 2 && editor.state.item === loaded && editor.state.fetchError == null)
+        } finally {
+            release.countDown()
+        }
     }
 
     /** 让已取消的第一次取色晚于第二次报错，验证旧错误不会覆盖新色板。只在后台线程等待闩锁。 */

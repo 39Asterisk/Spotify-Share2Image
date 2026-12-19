@@ -47,8 +47,9 @@ try {
         '--add-modules', $modules, '--include-locales=en,zh,zh-Hans,zh-Hant',
         '--strip-debug', '--no-header-files', '--no-man-pages', '--compress=zip-6', '--output', "$run/runtime"
     )
+    # jpackage 的 Windows 启动器只接受数字版本，设置页保留 ProjectInfo 中的完整标签。
     Invoke-CheckedBuild "$Jdk/bin/jpackage.exe" @(
-        '--type', 'app-image', '--name', 'Share2Image', '--app-version', '0.1.1',
+        '--type', 'app-image', '--name', 'Share2Image', '--app-version', '1.0.0',
         '--dest', $run, '--input', "$build/app/input", '--main-jar', 'Share2Image.jar',
         '--main-class', 'app.share2image.windows.DesktopKt', '--runtime-image', "$run/runtime",
         '--icon', "$PSScriptRoot/packaging/Share2Image.ico",
@@ -57,7 +58,8 @@ try {
         '--java-options', '-Dfile.encoding=UTF-8',
         '--java-options', '-Dskiko.library.path=$APPDIR'
     )
-    # 趁应用还在本次构建的独立目录内记录文件，之后试用 ssti 产生的图片不进入清单。
+    # 在临时目录中完成本地 WinRT 部署，安装包和便携版使用同一份最终文件清单。
+    & "$PSScriptRoot/deploy-runtime.ps1" -Image "$run/Share2Image" -Offline:$Offline
     Save-ShareImageManifest "$run/Share2Image" "$run/installer-files.json"
 
     # 只替换本项目上次生成的完整应用。旧版本退回构建目录，用户的图片和设置不受影响。

@@ -15,6 +15,13 @@ object Spotify {
     private val addressEnd = Regex("""[\s<>"“”]""")
     private val resourcePath = Regex("""/(?:intl-[a-zA-Z]{2}/)?([a-z]+)/([^/]+)/?""")
 
+    /** 输入框已解析出新资源时，仅对单字符增删改防抖。等长的整条链接替换也应立即加载。 */
+    internal fun shouldDebounce(previous: String, next: String): Boolean {
+        if (kotlin.math.abs(previous.length - next.length) > 1) return false
+        val unchanged = previous.commonPrefixWith(next).length + previous.commonSuffixWith(next).length
+        return maxOf(previous.length, next.length) - unchanged <= 1
+    }
+
     /** 兼容只需要单曲 ID 的调用方，拒绝把专辑或歌单 ID 当成歌曲。 */
     fun parse(text: String): String {
         val link = parseLink(text)

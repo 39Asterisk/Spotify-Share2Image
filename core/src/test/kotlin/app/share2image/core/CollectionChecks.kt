@@ -1,8 +1,11 @@
 package app.share2image.core
 
 import java.io.IOException
+import java.io.InterruptedIOException
 import java.net.URI
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /** 模拟公开网页和图片。缩略图在多个线程下载，队列可以可靠记录请求次数。 */
 private class CollectionFixture(private val html: String) : CollectionSource {
@@ -49,6 +52,53 @@ private fun checkPartialPlaylist(playlist: SpotifyLink.Playlist, header: String)
     val ignored = CollectionFixture(header + invalid + row)
     check(PlaylistLoader(ignored).load(playlist).listUnavailable)
     check(ignored.requests.toList() == listOf("/collage"))
+}
+
+/** 用闩锁验证两种下载确实重叠。主封面失败时，正在等待的缩略图必须收到取消信号。 */
+private fun checkParallelPictures(playlist: SpotifyLink.Playlist, header: String) {
+    val started = CountDownLatch(1)
+    val cancelled = CountDownLatch(1)
+    val html = header + row(playlist.id, "曲目", "https://i.scdn.co/thumb")
+    val abandoned = CollectionFixture(html)
+    try {
+        Thread.currentThread().interrupt()
+        rejects<InterruptedIOException> { PlaylistLoader(abandoned).load(playlist) }
+        check(abandoned.requests.isEmpty())
+    } finally {
+        Thread.interrupted()
+    }
+    val source = object : CollectionSource by CollectionFixture(html) {
+        /** 缩略图已开始后才报告主图失败。串行加载会在此超时。 */
+        override fun readCover(url: URI): ByteArray {
+            check(started.await(5, TimeUnit.SECONDS))
+            throw IOException("主封面失效")
+        }
+
+        /** 模拟慢速下载。只在实际收到中断时通知测试线程。 */
+        override fun readThumbnail(url: URI): ByteArray {
+            started.countDown()
+            try {
+                CountDownLatch(1).await(10, TimeUnit.SECONDS)
+                error("主封面失败后仍在下载小图")
+            } catch (_: InterruptedException) {
+                cancelled.countDown()
+                throw IOException("下载已取消")
+            }
+        }
+    }
+    rejects<IOException> { PlaylistLoader(source).load(playlist) }
+    check(cancelled.await(5, TimeUnit.SECONDS))
+
+    // 同一地址既是主图又是行封面时只读一次，但仍须遵守缩略图的字节上限。
+    val sameUrl = header + row(playlist.id, "同图", "https://mosaic.scdn.co/collage")
+    val shared = CollectionFixture(sameUrl)
+    val item = PlaylistLoader(shared).load(playlist)
+    check(item.tracks.single().cover === item.cover && shared.requests.toList() == listOf("/collage"))
+    val large = object : CollectionSource by CollectionFixture(sameUrl) {
+        /** 超过小图上限的图片仍可以正常作为主图使用。 */
+        override fun readCover(url: URI) = ByteArray(Payload.THUMBNAIL.limit + 1)
+    }
+    check(PlaylistLoader(large).load(playlist).tracks.single().cover == null)
 }
 
 /** 检查专辑标题、歌单顺序、可选图片、缺失曲目、导出尺寸及网页身份。 */
@@ -98,6 +148,7 @@ internal fun checkCollections() {
         row(ids[4], "第五首", "https://i.scdn.co/unused")
     val songs = CollectionFixture(playlistPage)
     checkPartialPlaylist(playlist, playlistHeader)
+    checkParallelPictures(playlist, playlistHeader)
     val coverSource = CollectionFixture(playlistPage)
     val coverOnly = PlaylistLoader(coverSource, includeThumbnails = false).load(playlist)
     check(coverOnly.avatar == null && coverOnly.tracks.all { it.cover == null })
