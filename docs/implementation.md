@@ -93,9 +93,10 @@ pwsh -File .\tools\android-build.ps1 -Lint
 if ($LASTEXITCODE) { throw 'Android Release 构建失败' }
 $tools = Join-Path $env:ANDROID_HOME 'build-tools/36.0.0'
 $unsigned = 'android/build/outputs/apk/release/Share2Image-release-unsigned.apk'
-$output = 'dist/v1.0.0-Release'
+$version = .\tools\ci-version.ps1
+$output = "dist/$version"
 [void][IO.Directory]::CreateDirectory($output)
-$apk = Join-Path $output 'Spotify-Share2Image_v1.0.0-Release_Android-Universal.apk'
+$apk = Join-Path $output "Spotify-Share2Image_${version}_Android-Universal.apk"
 & "$tools/apksigner.bat" sign --ks $env:APK_KEYSTORE --ks-key-alias $env:APK_KEY_ALIAS --v4-signing-enabled false --out $apk $unsigned
 if ($LASTEXITCODE) { throw 'APK 签名失败' }
 & "$tools/apksigner.bat" verify --verbose --print-certs $apk
@@ -119,6 +120,45 @@ adb install -r android/build/outputs/apk/debug/Share2Image-debug.apk
 adb install -r android/build/outputs/apk/androidTest/debug/Share2Image-debug-androidTest.apk
 adb shell am instrument -w app.share2image.android.test/app.share2image.android.ShareImageTest
 ```
+
+## GitHub Actions 发布流程
+
+[CI](../.github/workflows/ci.yml) 在 `main` 推送和 PR 中执行离线功能测试，构建时会下载依赖。Windows 还会测试 `ssti`、生成安装版和便携版并检查打包清单。Android 编译 Debug、未签名 Release 和设备测试包，执行 Lint、调试包验签和包对齐检查。实际设备回归和窗口交互仍在本地执行。
+
+手动运行 CI 时可勾选 `online` 测试 Spotify 公开链接。手动构建和标签构建的附件都在 Actions 运行页保留 7 天。Dependabot 每周检查工作流依赖，更新通过 PR 审阅。
+
+### 标签与命名
+
+| 新标签示例 | ProjectInfo.RELEASE_NAME | Release 标题与文件名前缀 |
+| --- | --- | --- |
+| `v1.0.1-beta.1` | `v1.0.1-beta.1` | `Spotify-Share2Image v1.0.1-beta.1` · `Spotify-Share2Image_v1.0.1-beta.1_` |
+| `v1.0.1-release` | `v1.0.1-Release` | `Spotify-Share2Image v1.0.1-Release` · `Spotify-Share2Image_v1.0.1-Release_` |
+
+1. 同步更新 `ProjectInfo.kt` 的 `RELEASE_NAME` 和小写 `TAG`、Android 的 `versionName` 和递增的 `versionCode`、Windows 的 `--app-version` 及安装器版本。Beta 的序号从 1 开始。历史 `v1.0.0-beta.1` 附件为保留旧链接省略了后缀，后续 Beta 保留完整后缀。
+2. 在目标提交通过 CI 后推送新标签。[Release 工作流](../.github/workflows/release.yml) 在标签提交上重新构建，校验应用版本和标签，并与历史标签比较 Android 版本号。仅创建草稿，Beta 自动勾选预发布。
+3. 草稿含 Windows 两个包、标签对应的源码 ZIP、三项 `SHA256SUMS.txt` 以及自动生成的更新说明。Android 签名密钥仅在本地使用。请勿把 `-debug.apk` 或 `-unsigned.apk` 附到草稿。
+
+### 在本地补齐 Android 包
+
+切换到标签对应的源码。将草稿中的四个文件下载到空目录 `dist/draft`，再把同一次 Actions 运行中以 `_Android-Universal-unsigned` 结尾的附件解压到 `dist`。对照运行摘要核验待签名文件的 SHA-256。按上文 Android Release 的说明设置 JDK、SDK 和密钥环境变量，密码只在本地输入。
+
+```powershell
+$version = .\tools\ci-version.ps1
+$unsigned = "dist/Spotify-Share2Image_${version}_Android-Universal-unsigned.apk"
+Get-FileHash -Algorithm SHA256 -LiteralPath $unsigned
+```
+
+确认一致后运行以下命令。
+
+```powershell
+$tools = Join-Path $env:ANDROID_HOME 'build-tools/36.0.0'
+$signed = "dist/Spotify-Share2Image_${version}_Android-Universal.apk"
+& "$tools/apksigner.bat" sign --ks $env:APK_KEYSTORE --ks-key-alias $env:APK_KEY_ALIAS --v4-signing-enabled false --out $signed $unsigned
+if ($LASTEXITCODE) { throw 'APK 签名失败' }
+.\tools\finish-android-release.ps1 -Directory dist/draft -Apk $signed
+```
+
+脚本会核对原签名证书、应用 ID、版本、架构、调试标记、对齐和草稿文件哈希。通过后，上传 `dist/draft` 中新增的 `_Android-Universal.apk`，用四项清单替换草稿里的 `SHA256SUMS.txt`。检查发布说明和预发布标记，再手动发布。
 
 ## 维护约定
 

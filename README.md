@@ -117,6 +117,12 @@ pwsh -File .\tools\android-build.ps1 -Lint
 
 Android Release 构建和签名步骤见[构建与维护指南](docs/implementation.md#android)。另见[测试记录](docs/test-report.md)和[验收清单](spec/acceptance.json)。
 
+### GitHub Actions
+
+推送到 `main` 或向它提交 PR 时，[Share2Image CI](https://github.com/39Asterisk/Spotify-Share2Image/actions/workflows/ci.yml) 并行检查 Windows 和 Android。手动选择 **Run workflow** 可以下载 Windows 安装版、便携版和 Android 调试包，保留 7 天。调试包仅供测试，不能覆盖安装已发布的 APK。
+
+新建 Beta 或正式版标签后，工作流会[准备发布草稿](docs/implementation.md#github-actions-发布流程)。正式下载请前往 [Releases](https://github.com/39Asterisk/Spotify-Share2Image/releases)。
+
 ## 引用项目与致谢
 
 ### 封面取色

@@ -1,0 +1,82 @@
+name: Share2Image Release
+run-name: 准备 ${{ github.ref_name }} 发布草稿
+
+on:
+  push:
+    tags:
+      - 'v*.*.*-beta.*'
+      - 'v*.*.*-release'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.event.created && !github.event.deleted
+    uses: ./.github/workflows/ci.yml
+
+  draft:
+    name: 创建发布草稿
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+      PREFIX: Spotify-Share2Image_${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: 核对 Git 标签与 Android 升级版本
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-(Release|beta\.[1-9][0-9]*)$ ]]
+          [[ "${VERSION,,}" == "$GITHUB_REF_NAME" ]]
+          [[ "$(git rev-parse "$GITHUB_REF^{commit}")" == "$(git rev-parse HEAD)" ]]
+          current=$(awk '$1=="versionCode" && $2=="=" {print $3}' android/build.gradle)
+          [[ "$current" =~ ^[1-9][0-9]*$ ]]
+          git tag --merged HEAD --list 'v*.*.*-release' 'v*.*.*-beta.*' | while IFS= read -r tag; do
+            [[ "$tag" != "$GITHUB_REF_NAME" ]] || continue
+            previous=$(git show "refs/tags/$tag:android/build.gradle" | awk '$1=="versionCode" && $2=="=" {print $3}')
+            if [[ ! "$previous" =~ ^[1-9][0-9]*$ ]] || (( current <= previous )); then
+              echo "::error::请检查 versionCode。当前为 $current，必须高于 $tag 的 $previous。"
+              exit 1
+            fi
+          done
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ env.PREFIX }}_Windows-x64
+          path: draft
+
+      - name: 从标签提交导出源码并校验草稿附件
+        shell: bash
+        run: |
+          set -euo pipefail
+          git archive --format=zip --prefix="$PREFIX/" -o "draft/${PREFIX}_Source.zip" HEAD
+          cd draft
+          files=("${PREFIX}_Windows-x64-Installer.exe" "${PREFIX}_Windows-x64-Portable.zip" "${PREFIX}_Source.zip")
+          for file in "${files[@]}"; do test -s "$file"; done
+          sha256sum "${files[@]}" > SHA256SUMS.txt
+          sha256sum --check SHA256SUMS.txt
+
+      # 只上传明确列出的附件。Debug 和待签名 APK 留在 Actions 中。
+      - name: 生成更新说明并保存为草稿
+        shell: bash
+        working-directory: draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          flags=()
+          if [[ "$VERSION" == *-beta.* ]]; then flags+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --draft --generate-notes --title "Spotify-Share2Image $VERSION" "${flags[@]}" \
+            "${PREFIX}_Windows-x64-Installer.exe" "${PREFIX}_Windows-x64-Portable.zip" \
+            "${PREFIX}_Source.zip" SHA256SUMS.txt
+          echo "已创建草稿。请在本地签名并验证 Android 包，然后补充 APK、更新 SHA256SUMS.txt 并复核发布说明。" >> "$GITHUB_STEP_SUMMARY"
