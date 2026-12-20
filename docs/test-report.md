@@ -1,8 +1,8 @@
 # Share2Image 测试记录
 
-## 2026-12-17 测试版 v0.1.1
+## 2026-12-17 Beta 2（应用版本 0.1.1）
 
-本次从独立的源码副本重新构建了 Windows 安装包、含 `ssti` 的免安装 ZIP 和 Android APK。三份成品的摘要见 [SHA256SUMS.txt](https://github.com/39Asterisk/Spotify-Share2Image/releases/download/v0.1.1/SHA256SUMS.txt)。
+本次从独立的源码副本重新构建了 Windows 安装包、含 `ssti` 的免安装 ZIP 和 Android APK。三份成品的摘要见 [SHA256SUMS.txt](https://github.com/39Asterisk/Spotify-Share2Image/releases/download/v1.0.0-beta.2/SHA256SUMS.txt)。
 
 | 范围 | 验证结果 |
 | --- | --- |
@@ -55,7 +55,7 @@ Windows 程序未做代码签名，未实际安装或卸载。本轮未在 Andro
 
 尚未在真机或模拟器执行 Android 仪器测试，系统实际回收进程后的恢复、真实分享和相册交互仍待设备验证。未执行 Windows 安装或卸载。
 
-## 2026-12-16 发布版 v0.1.0
+## 2026-12-16 Beta 1（应用版本 0.1.0）
 
 2026-12-16 在 Windows x64 构建。以下记录用于区分已执行的检查与仍需设备验证的项目。[验收清单](../spec/acceptance.json) 还包含手动场景，不能当作自动测试通过报告。
 

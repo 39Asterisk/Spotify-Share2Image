@@ -6,11 +6,12 @@
 
 <p align="center">
   把 Spotify 歌曲、专辑或歌单链接变成 PNG 分享卡。<br>
-  <strong>v0.1.1 测试版 · Windows 10 / 11 x64 · Android 10+</strong>
+  <strong>v1.0.0-beta.2 · Windows 10 / 11 x64 · Android 10+</strong>
 </p>
 
 <p align="center">
-  <a href="https://github.com/39Asterisk/Spotify-Share2Image/releases/tag/v0.1.1">下载 v0.1.1 测试版</a> ·
+  <a href="https://github.com/39Asterisk/Spotify-Share2Image/releases/tag/v1.0.0-beta.2">下载 Beta 2</a> ·
+  <a href="#发布文件">发布文件</a> ·
   <a href="#快速开始">快速开始</a> ·
   <a href="#windows-命令行">命令行</a> ·
   <a href="#从源码构建">从源码构建</a> ·
@@ -33,21 +34,23 @@
 
 只有歌单会显示「导出版式」。切换版式会保留导出范围和已选底色。使用「仅卡片」时移除外框，圆角外透明，切回「带底图」可继续选色。
 
-## 快速开始
+## 发布文件
 
-**v0.1.1 新增专辑和歌单支持。** Windows、Android 和 `ssti` 都能自动识别链接。专辑直接生成竖版封面卡，歌单默认生成方形曲目列表，也可切换到竖版封面卡。
-
-| 平台 | 下载 v0.1.1 测试版 | 说明 |
+| 平台 | 下载 v1.0.0-beta.2 | 说明 |
 | --- | --- | --- |
-| Windows 安装版 | [Share2Image-Setup.exe](https://github.com/39Asterisk/Spotify-Share2Image/releases/download/v0.1.1/Share2Image-Setup.exe) | 含编辑器、`ssti` 和 Java 运行时，可将命令加入用户 PATH |
-| Windows 免安装版 | [Share2Image-Windows-x64-Portable.zip](https://github.com/39Asterisk/Spotify-Share2Image/releases/download/v0.1.1/Share2Image-Windows-x64-Portable.zip) | 完整解压即可使用，内含 `Share2Image.exe`、`ssti.exe` 和 Java 运行时 |
-| Android 10 及以上 | [Share2Image.apk](https://github.com/39Asterisk/Spotify-Share2Image/releases/download/v0.1.1/Share2Image.apk) | 调试签名，支持粘贴链接及接收 Spotify 分享 |
+| Windows 安装版 | [Spotify-Share2Image_v1.0.0-beta.2_Windows-x64-Installer.exe](https://github.com/39Asterisk/Spotify-Share2Image/releases/download/v1.0.0-beta.2/Spotify-Share2Image_v1.0.0-beta.2_Windows-x64-Installer.exe) | 含编辑器和 Java 运行时，可将 `ssti` 添加到用户 PATH |
+| Windows 便携版 | [Spotify-Share2Image_v1.0.0-beta.2_Windows-x64-Portable.zip](https://github.com/39Asterisk/Spotify-Share2Image/releases/download/v1.0.0-beta.2/Spotify-Share2Image_v1.0.0-beta.2_Windows-x64-Portable.zip) | 完整解压后运行，内含 `Share2Image.exe`、`ssti.exe` 和 Java 运行时 |
+| Android 10 及以上 | [Spotify-Share2Image_v1.0.0-beta.2_Android-Universal.apk](https://github.com/39Asterisk/Spotify-Share2Image/releases/download/v1.0.0-beta.2/Spotify-Share2Image_v1.0.0-beta.2_Android-Universal.apk) | 通用 APK，支持粘贴链接及接收 Spotify 分享 |
 
-Windows 程序未做代码签名。下载后可用 [SHA256SUMS.txt](https://github.com/39Asterisk/Spotify-Share2Image/releases/download/v0.1.1/SHA256SUMS.txt) 核对文件。已知限制见[测试版说明](https://github.com/39Asterisk/Spotify-Share2Image/releases/tag/v0.1.1)。
+下载后可用 [SHA256SUMS.txt](https://github.com/39Asterisk/Spotify-Share2Image/releases/download/v1.0.0-beta.2/SHA256SUMS.txt) 核对以上三个文件。Windows 程序未做代码签名。Android APK 使用调试签名。
+
+Beta 2 基于提交 [db6f113](https://github.com/39Asterisk/Spotify-Share2Image/commit/db6f113ba898c9b5119b33be0dedf8bcd00572de21a9ff6b44816e375a7a845d) 构建，应用内版本号为 `0.1.1`。本版新增专辑和公开歌单支持，并提供 Windows 便携包。
+
+## 快速开始
 
 ### Windows
 
-1. 安装版运行 `Share2Image-Setup.exe`。如需在任意目录使用 `ssti`，请保留添加到用户 PATH 的选项。免安装版请先完整解压 ZIP，再打开 `Share2Image` 文件夹中的 `Share2Image.exe`，保留同目录的 `app` 和 `runtime` 文件夹。
+1. 使用安装版时，运行以 `Windows-x64-Installer.exe` 结尾的文件。如需在任意目录使用 `ssti`，请保留添加到用户 PATH 的选项。免安装版请先完整解压 ZIP，再打开 `Share2Image` 文件夹中的 `Share2Image.exe`，保留同目录的 `app` 和 `runtime` 文件夹。
 2. 在「分享链接」中粘贴完整网址。歌单可在「曲目列表」和「封面卡片」之间切换。选择「带底图」或「仅卡片」并检查预览。
 3. 点击「导出 PNG」并选择文件夹。若文件重名，程序会依次追加 `-2`、`-3`，保留已有图片。
 
@@ -72,7 +75,7 @@ ssti --cover https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M
 
 ### Android
 
-1. 安装 `Share2Image.apk`，在 Spotify 的歌曲、专辑或歌单分享菜单中选择 **Share2Image**，也可以直接在「制作」页粘贴链接。
+1. 安装以 `Android-Universal.apk` 结尾的文件，在 Spotify 的歌曲、专辑或歌单分享菜单中选择 **Share2Image**，也可以直接在「制作」页粘贴链接。
 2. 检查版式，选择导出范围。带底图时，点「自动取色」试选颜色，确认后应用，取消可恢复原来的选择。
 3. 点「导出 PNG」，选择「保存到相册」或「分享图片」。相册文件保存在 `Pictures/Share2Image`。
 
@@ -95,7 +98,7 @@ Android 12 及以上支持系统动态色。应用可跟随系统或单独切换
 | Android | JDK 17、Android SDK Platform 36、Build-Tools 36.0.0、Platform-Tools | `dist/Share2Image.apk` |
 
 ```powershell
-# Windows 先运行测试并生成免安装版，再编译安装程序
+# Windows 先运行测试并生成应用目录，再编译安装程序
 pwsh -File .\windows\build.ps1
 pwsh -File .\tools\package-windows.ps1
 
@@ -103,7 +106,7 @@ pwsh -File .\tools\package-windows.ps1
 pwsh -File .\tools\android-build.ps1 -Lint
 ```
 
-当前 Windows EXE 未做代码签名。Android APK 使用调试签名，已通过构建和验签，尚未在真机或模拟器上运行。详见[测试记录](docs/test-report.md)、[验收清单](spec/acceptance.json)和[构建与维护指南](docs/implementation.md)。
+发布时，Android APK 已通过构建和验签，尚未在真机或模拟器上运行。详见[测试记录](docs/test-report.md)、[验收清单](spec/acceptance.json)和[构建与维护指南](docs/implementation.md)。
 
 ## 引用项目与致谢
 
