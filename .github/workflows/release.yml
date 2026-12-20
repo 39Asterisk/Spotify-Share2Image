@@ -1,22 +1,30 @@
 name: Share2Image Release
-run-name: 准备 ${{ github.ref_name }} 发布草稿
+run-name: 准备 ${{ inputs.rebuild_tag || github.ref_name }} 发布文件
 
 on:
   push:
     tags:
       - 'v*.*.*-beta.*'
       - 'v*.*.*-release'
+  workflow_dispatch:
+    inputs:
+      rebuild_tag:
+        description: 已有标签（按所选分支构建，仅保存附件，不改标签或发布页）
+        type: string
+        required: true
 
 permissions:
   contents: read
 
 jobs:
   build:
-    if: github.event.created && !github.event.deleted
+    if: github.event_name == 'workflow_dispatch' || (github.event.created && !github.event.deleted)
     uses: ./.github/workflows/ci.yml
+    with:
+      save_unsigned: true
 
   draft:
-    name: 创建发布草稿
+    name: 准备发布文件
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -33,15 +41,26 @@ jobs:
 
       - name: 核对 Git 标签与 Android 升级版本
         shell: bash
+        env:
+          REBUILD_TAG: ${{ inputs.rebuild_tag }}
         run: |
           set -euo pipefail
           [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-(Release|beta\.[1-9][0-9]*)$ ]]
-          [[ "${VERSION,,}" == "$GITHUB_REF_NAME" ]]
-          [[ "$(git rev-parse "$GITHUB_REF^{commit}")" == "$(git rev-parse HEAD)" ]]
+          target="${VERSION,,}"
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            [[ "$REBUILD_TAG" == "$target" ]]
+            git merge-base --is-ancestor "refs/tags/$target" HEAD
+          else
+            [[ "$target" == "$GITHUB_REF_NAME" ]]
+            [[ "$(git rev-parse "$GITHUB_REF^{commit}")" == "$GITHUB_SHA" ]]
+          fi
           current=$(awk '$1=="versionCode" && $2=="=" {print $3}' android/build.gradle)
           [[ "$current" =~ ^[1-9][0-9]*$ ]]
           git tag --merged HEAD --list 'v*.*.*-release' 'v*.*.*-beta.*' | while IFS= read -r tag; do
-            [[ "$tag" != "$GITHUB_REF_NAME" ]] || continue
+            if [[ "$tag" == "$target" && "$(git rev-parse "refs/tags/$tag^{commit}")" == "$GITHUB_SHA" ]]; then
+              continue
+            fi
             previous=$(git show "refs/tags/$tag:android/build.gradle" | awk '$1=="versionCode" && $2=="=" {print $3}')
             if [[ ! "$previous" =~ ^[1-9][0-9]*$ ]] || (( current <= previous )); then
               echo "::error::请检查 versionCode。当前为 $current，必须高于 $tag 的 $previous。"
@@ -54,7 +73,7 @@ jobs:
           name: ${{ env.PREFIX }}_Windows-x64
           path: draft
 
-      - name: 从标签提交导出源码并校验草稿附件
+      - name: 从构建提交导出源码并校验附件
         shell: bash
         run: |
           set -euo pipefail
@@ -65,8 +84,23 @@ jobs:
           sha256sum "${files[@]}" > SHA256SUMS.txt
           sha256sum --check SHA256SUMS.txt
 
+      - name: 保存手动重建的 Windows 包、源码和校验清单
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ env.PREFIX }}_Rebuild
+          path: |
+            draft/${{ env.PREFIX }}_Windows-x64-Installer.exe
+            draft/${{ env.PREFIX }}_Windows-x64-Portable.zip
+            draft/${{ env.PREFIX }}_Source.zip
+            draft/SHA256SUMS.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
       # 只上传明确列出的附件。Debug 和待签名 APK 留在 Actions 中。
       - name: 生成更新说明并保存为草稿
+        if: github.event_name == 'push'
         shell: bash
         working-directory: draft
         env:

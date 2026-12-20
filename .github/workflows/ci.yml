@@ -12,6 +12,11 @@ on:
         type: boolean
         default: false
   workflow_call:
+    inputs:
+      save_unsigned:
+        description: 为发布流程保留待本地签名的 APK
+        type: boolean
+        default: false
     outputs:
       version:
         description: 与应用内一致的发布名称
@@ -149,7 +154,7 @@ jobs:
           "$tools/zipalign" -c -P 16 4 "$unsigned"
           mv "$apk" "${PREFIX}_Android-Universal-debug.apk"
           mv "$unsigned" "${PREFIX}_Android-Universal-unsigned.apk"
-          sha256sum "${PREFIX}_Android-Universal-unsigned.apk" >> "$GITHUB_STEP_SUMMARY"
+          sha256sum "${PREFIX}_Android-Universal-unsigned.apk" | tee -a "$GITHUB_STEP_SUMMARY"
 
       # 云端临时调试证书与已发布的 APK 不同。此包仅供独立测试设备使用。
       - name: 保存测试 APK
@@ -164,7 +169,7 @@ jobs:
 
       # 签名在本地完成。不要将待签名文件作为可安装的 Release 附件。
       - name: 保存待签名的 Release APK
-        if: github.ref_type == 'tag'
+        if: github.ref_type == 'tag' || inputs.save_unsigned
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ env.PREFIX }}_Android-Universal-unsigned

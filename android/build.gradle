@@ -14,8 +14,8 @@ android {
         applicationId = 'app.share2image.android'
         minSdk = 29
         targetSdk = 36
-        versionCode = 3
-        versionName = '1.0.0-Release'
+        versionCode = 4
+        versionName = '1.0.0-beta.3'
 
         // 在单独的测试 APK 中运行真机检查，主应用无需携带测试代码或申请额外权限。
         testInstrumentationRunner = 'app.share2image.android.ShareImageTest'

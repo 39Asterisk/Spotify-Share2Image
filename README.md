@@ -10,11 +10,11 @@
 
 <p align="center">
   把 Spotify 歌曲、专辑或歌单链接变成 PNG 分享卡。<br>
-  <strong>v1.0.0-Release · Windows 10 / 11 x64 · Android 10+</strong>
+  <strong>v1.0.0-beta.3 · Windows 10 / 11 x64 · Android 10+</strong>
 </p>
 
 <p align="center">
-  <a href="https://github.com/39Asterisk/Spotify-Share2Image/releases/tag/v1.0.0-release">GitHub Release</a> ·
+  <a href="https://github.com/39Asterisk/Spotify-Share2Image/releases/tag/v1.0.0-beta.3">GitHub Release</a> ·
   <a href="#发布文件">发布文件</a> ·
   <a href="#快速开始">快速开始</a> ·
   <a href="#windows-命令行">命令行</a> ·
@@ -40,12 +40,12 @@
 
 ## 发布文件
 
-| 平台 | v1.0.0-Release 文件名 | 说明 |
+| 平台 | v1.0.0-beta.3 文件名 | 说明 |
 | --- | --- | --- |
-| Windows 安装版 | `Spotify-Share2Image_v1.0.0-Release_Windows-x64-Installer.exe` | 可将 `ssti` 添加到用户 PATH |
-| Windows 便携版 | `Spotify-Share2Image_v1.0.0-Release_Windows-x64-Portable.zip` | 解压后运行，包含编辑器和 `ssti` |
-| Android 10 及以上 | `Spotify-Share2Image_v1.0.0-Release_Android-Universal.apk` | 通用 APK，支持粘贴链接及接收 Spotify 分享 |
-| 源码 | `Spotify-Share2Image_v1.0.0-Release_Source.zip` | 两端源码、共享核心、测试、构建脚本和许可文件 |
+| Windows 安装版 | `Spotify-Share2Image_v1.0.0-beta.3_Windows-x64-Installer.exe` | 可将 `ssti` 添加到用户 PATH |
+| Windows 便携版 | `Spotify-Share2Image_v1.0.0-beta.3_Windows-x64-Portable.zip` | 解压后运行，包含编辑器和 `ssti` |
+| Android 10 及以上 | `Spotify-Share2Image_v1.0.0-beta.3_Android-Universal.apk` | 通用 APK，支持粘贴链接及接收 Spotify 分享 |
+| 源码 | `Spotify-Share2Image_v1.0.0-beta.3_Source.zip` | 两端源码、共享核心、测试、构建脚本和许可文件 |
 
 可用发布目录中的 `SHA256SUMS.txt` 核对这四个文件。Windows 程序未做代码签名。此版 Android APK 使用 Release 构建，沿用 v0.1.1 的调试签名。
 

@@ -105,7 +105,7 @@ if ($LASTEXITCODE) { throw 'APK 验签失败' }
 if ($LASTEXITCODE) { throw 'APK 对齐检查失败' }
 ```
 
-本地 v1.0.0-Release 使用 `versionCode = 3`。通用 APK 包含 arm64-v8a、armeabi-v7a、x86 和 x86_64，关闭应用调试。为使 v0.1.1 用户可直接升级，本地成品沿用旧版调试证书。使用其他证书重新签名会影响覆盖安装。
+v1.0.0-beta.3 使用 `versionCode = 4`，高于上次构建的 3。通用 APK 包含 arm64-v8a、armeabi-v7a、x86 和 x86_64，关闭应用调试。为使 v0.1.1 用户可直接升级，本地成品沿用旧版调试证书。使用其他证书重新签名会影响覆盖安装。
 
 ### 可选的 Android 设备回归
 
@@ -138,9 +138,15 @@ adb shell am instrument -w app.share2image.android.test/app.share2image.android.
 2. 在目标提交通过 CI 后推送新标签。[Release 工作流](../.github/workflows/release.yml) 在标签提交上重新构建，校验应用版本和标签，并与历史标签比较 Android 版本号。仅创建草稿，Beta 自动勾选预发布。
 3. 草稿含 Windows 两个包、标签对应的源码 ZIP、三项 `SHA256SUMS.txt` 以及自动生成的更新说明。Android 签名密钥仅在本地使用。请勿把 `-debug.apk` 或 `-unsigned.apk` 附到草稿。
 
+### 重建已有版本
+
+在 Actions 中手动运行 Share2Image Release，选择包含版本修改的分支，并在 `rebuild_tag` 中填写已有的 Git 标签，例如 `v1.0.0-beta.3`。该标签必须与源码版本匹配，且指向构建提交或其祖先。若标签仍在旧提交上，Android 版本码必须高于旧包。
+
+手动运行仅在 Actions 中保存文件，保留 7 天。把同一次运行的 `_Rebuild` 解压至空目录 `dist/draft`，再按下节处理 `_Android-Universal-unsigned`。确认四个文件及校验清单无误后，将标签指向该次运行的提交，并更新原发布页和附件。工作流不会自动移动标签或覆盖公开发布。
+
 ### 在本地补齐 Android 包
 
-切换到标签对应的源码。将草稿中的四个文件下载到空目录 `dist/draft`，再把同一次 Actions 运行中以 `_Android-Universal-unsigned` 结尾的附件解压到 `dist`。对照运行摘要核验待签名文件的 SHA-256。按上文 Android Release 的说明设置 JDK、SDK 和密钥环境变量，密码只在本地输入。
+切换到本次 Actions 构建的提交。将草稿或重建产物中的四个文件放到空目录 `dist/draft`，再把同一次 Actions 运行中以 `_Android-Universal-unsigned` 结尾的附件解压到 `dist`。对照运行摘要核验待签名文件的 SHA-256。按上文 Android Release 的说明设置 JDK、SDK 和密钥环境变量，密码只在本地输入。
 
 ```powershell
 $version = .\tools\ci-version.ps1
@@ -162,8 +168,8 @@ if ($LASTEXITCODE) { throw 'APK 签名失败' }
 
 ## 维护约定
 
-- Windows 和 Android 的「设置 → 关于 Share2Image」共用 [ProjectInfo.kt](../core/src/main/kotlin/app/share2image/core/ProjectInfo.kt)。`RELEASE_NAME` 保存界面显示的发布名称 `v1.0.0-Release`。`TAG` 保存 GitHub 标签 `v1.0.0-release`，用于版本和协议链接。界面离线显示，只有点击才打开链接。`tools/test-core.ps1` 会核对 Android、Windows 和安装器的版本，在 GitHub 标签触发的构建中还会核对 `GITHUB_REF_NAME`。
-- v1.0.0-Release 的 Android 版本名和安装器显示版本为 `1.0.0-Release`。Windows jpackage 启动器只接受数字版本，使用 `1.0.0`。安装器的数字文件版本为 `1.0.0.0`。
+- Windows 和 Android 的「设置 → 关于 Share2Image」共用 [ProjectInfo.kt](../core/src/main/kotlin/app/share2image/core/ProjectInfo.kt)。`RELEASE_NAME` 保存界面显示的发布名称 `v1.0.0-beta.3`。`TAG` 保存 GitHub 标签 `v1.0.0-beta.3`，用于版本和协议链接。界面离线显示，只有点击才打开链接。`tools/test-core.ps1` 会核对 Android、Windows 和安装器的版本，在 GitHub 标签触发的构建中还会核对 `GITHUB_REF_NAME`。
+- v1.0.0-beta.3 的 Android 版本名和安装器显示版本为 `1.0.0-beta.3`。Windows jpackage 启动器只接受数字版本，使用 `1.0.0`。安装器的数字文件版本为 `1.0.0.0`。
 - 新增的函数在定义处写中文说明，指出它解决什么问题、输入输出是什么，以及哪些失败需要调用者处理。复杂的分支在附近补充理由。
 - 改动网络代码时保留 HTTPS、域名校验、大小限制、取消和超时逻辑。停止导出时清除旧图，并给出可以采取行动的提示。
 - Android 的交互组件统一使用 `androidx.compose.material3`。界面颜色、字体和形状来自 MaterialTheme。封面色映射到局部主题，不改变应用的动态色。
