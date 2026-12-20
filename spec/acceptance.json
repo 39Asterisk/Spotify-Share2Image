@@ -504,6 +504,17 @@
       "fontScale": 2,
       "navigation": ["gesture", "threeButton"],
       "expect": { "focusedInputVisible": true, "actionsReachable": true, "systemBarOverlap": false, "textClipped": false }
+    },
+    {
+      "name": "读屏聚焦导出按钮时名称只出现一次，预览就绪后可打开导出选项",
+      "action": "inspectExportAccessibility",
+      "resources": ["track", "album", "playlist"],
+      "expect": {
+        "notReady": { "name": "导出 PNG", "enabled": false },
+        "ready": { "name": "导出 PNG", "enabled": true, "role": "button", "onClick": "openExportSheet" },
+        "exporting": { "name": "正在导出…", "enabled": false },
+        "nameOccurrencesPerState": 1
+      }
     }
   ],
   "packagingCases": [

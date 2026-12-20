@@ -105,7 +105,7 @@ if ($LASTEXITCODE) { throw 'APK 验签失败' }
 if ($LASTEXITCODE) { throw 'APK 对齐检查失败' }
 ```
 
-已发布的 v1.0.0-beta.3 使用 `versionCode = 4`，通用 APK 包含 arm64-v8a、armeabi-v7a、x86 和 x86_64，已关闭应用调试，沿用旧版调试证书。下一个新标签开始使用专用发布密钥。首次换证的发布说明要提醒旧用户先保存需要的内容，再卸载重装一次。卸载会清除外观设置等应用私有数据。后续 Beta 和正式版使用同一密钥，并继续递增 `versionCode`。
+从 v1.0.0-Release（`versionCode = 5`）起，GitHub Actions 使用专用发布密钥自动签署 Android 通用 APK，并核对证书指纹。通用 APK 包含 arm64-v8a、armeabi-v7a、x86 和 x86_64，已关闭应用调试。v1.0.0-beta.3（`versionCode = 4`）及更早版本使用旧调试证书，首次换证需先保存需要的内容，再卸载重装一次。卸载会清除外观设置等应用私有数据。后续 Beta 和正式版使用同一发布密钥，并继续递增 `versionCode`。
 
 ### 可选的 Android 设备回归
 
@@ -224,8 +224,8 @@ if ($LASTEXITCODE) { throw 'APK 签名失败' }
 
 ## 维护约定
 
-- Windows 和 Android 的「设置 → 关于 Share2Image」共用 [ProjectInfo.kt](../core/src/main/kotlin/app/share2image/core/ProjectInfo.kt)。`RELEASE_NAME` 保存界面显示的发布名称 `v1.0.0-beta.3`。`TAG` 保存 GitHub 标签 `v1.0.0-beta.3`，用于版本和协议链接。界面离线显示，只有点击才打开链接。`tools/test-core.ps1` 会核对 Android、Windows 和安装器的版本，在 GitHub 标签触发的构建中还会核对 `GITHUB_REF_NAME`。
-- v1.0.0-beta.3 的 Android 版本名和安装器显示版本为 `1.0.0-beta.3`。Windows jpackage 启动器只接受数字版本，使用 `1.0.0`。安装器的数字文件版本为 `1.0.0.0`。
+- Windows 和 Android 的「设置 → 关于 Share2Image」共用 [ProjectInfo.kt](../core/src/main/kotlin/app/share2image/core/ProjectInfo.kt)。`RELEASE_NAME` 保存界面显示的发布名称 `v1.0.0-Release`。`TAG` 保存 GitHub 标签 `v1.0.0-release`，用于版本和协议链接。界面离线显示，只有点击才打开链接。`tools/test-core.ps1` 会核对 Android、Windows 和安装器的版本，在 GitHub 标签触发的构建中还会核对 `GITHUB_REF_NAME`。
+- v1.0.0-Release 的 Android 版本名和安装器显示版本为 `1.0.0-Release`。Windows jpackage 启动器只接受数字版本，使用 `1.0.0`。安装器的数字文件版本为 `1.0.0.0`。
 - 新增的函数在定义处写中文说明，指出它解决什么问题、输入输出是什么，以及哪些失败需要调用者处理。复杂的分支在附近补充理由。
 - 改动网络代码时保留 HTTPS、域名校验、大小限制、取消和超时逻辑。停止导出时清除旧图，并给出可以采取行动的提示。
 - Android 的交互组件统一使用 `androidx.compose.material3`。界面颜色、字体和形状来自 MaterialTheme。封面色映射到局部主题，不改变应用的动态色。

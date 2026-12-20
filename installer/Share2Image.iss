@@ -2,7 +2,7 @@
 [Setup]
 AppId={{98C075AE-B15F-4772-9B16-1C848CC7B762}
 AppName=Share2Image
-AppVersion=1.0.0-beta.3
+AppVersion=1.0.0-Release
 VersionInfoVersion=1.0.0.0
 VersionInfoProductVersion=1.0.0.0
 VersionInfoTextVersion={#SetupSetting("AppVersion")}

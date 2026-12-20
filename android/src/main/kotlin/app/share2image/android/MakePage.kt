@@ -194,16 +194,18 @@ private fun EditorActions(state: EditorState, ready: Boolean, onColors: () -> Un
             Text("无底图 · 保留圆角", modifier = Modifier.padding(vertical = 14.dp),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        // 扩展悬浮按钮没有 enabled 参数，准备期间换成真正不可点击的标准 M3 按钮。
+        val exportLabel = if (state.exporting) "正在导出…" else "导出 PNG"
         if (ready) {
+            // Material 3 1.4.0 会清除扩展悬浮按钮的文字语义，由图标提供一次读屏名称。
             ExtendedFloatingActionButton(
                 onClick = onExport,
-                icon = { Icon(painterResource(R.drawable.ic_save), null) },
-                text = { Text("导出 PNG", style = MaterialTheme.typography.labelLarge) }
+                icon = { Icon(painterResource(R.drawable.ic_save), contentDescription = exportLabel) },
+                text = { Text(exportLabel, style = MaterialTheme.typography.labelLarge) }
             )
         } else {
+            // 扩展悬浮按钮没有 enabled 参数，准备和导出期间使用禁用的标准按钮。
             FilledTonalButton(onClick = {}, enabled = false) {
-                Text(if (state.exporting) "正在导出…" else "导出 PNG", style = MaterialTheme.typography.labelLarge)
+                Text(exportLabel, style = MaterialTheme.typography.labelLarge)
             }
         }
     }

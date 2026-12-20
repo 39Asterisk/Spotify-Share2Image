@@ -1,5 +1,13 @@
 # Share2Image 测试记录
 
+## 2026-12-20 Android「导出 PNG」无障碍名称回归
+
+在 Beta 3 的 Android 代码上修复了[真机发现](#真机发现)的空名称问题，已将三种按钮状态加入[验收清单](../spec/acceptance.json)。此修复纳入 v1.0.0-Release（版本码 5），已发布的 Beta 3 安装包保持不变。
+
+用临时 Robolectric 4.16.1 测试工程（API 35）加载制作页，分别检查 Compose 合并语义和 Android 按钮子树中的文字与内容描述。修改前，歌曲、专辑、歌单列表和歌单封面四种就绪场景均缺少名称。修改后，四种场景都只读到一个「导出 PNG」，每次无障碍点击只触发一次导出回调。空输入时显示「导出 PNG」，导出中显示「正在导出…」，两种状态都禁用且未提供点击操作。共 6 项通过。
+
+未在真机上实听 TalkBack。复测时应在预览就绪后聚焦该按钮，确认名称只朗读一次，双击后出现「保存到相册」和「分享图片」两个选项。
+
 ## 2026-12-20 发布包 v1.0.0-beta.3
 
 [GitHub Actions](https://github.com/39Asterisk/Spotify-Share2Image/actions/runs/50637850720) 从提交 [d396652](https://github.com/39Asterisk/Spotify-Share2Image/commit/d3966527d6b8e2f50dc75133fab98a04b0393c7d6a02d1af5b2a8450699e3dd0) 重新构建了 [v1.0.0-beta.3](https://github.com/39Asterisk/Spotify-Share2Image/releases/tag/v1.0.0-beta.3)。Windows 测试、安装清单检查和 Android Lint 通过。Android APK 的版本名为 `1.0.0-beta.3`，版本码为 4，使用关闭调试的 Release 构建和原有调试证书。签名后核对了四种架构、16 KiB 对齐及 [SHA256SUMS.txt](https://github.com/39Asterisk/Spotify-Share2Image/releases/download/v1.0.0-beta.3/SHA256SUMS.txt) 中的四项摘要。
@@ -43,7 +51,7 @@ Windows 和 Android 共用《千本桜》的完整示例网址。Windows 图形�
 
 ### 真机发现
 
-**「导出 PNG」在就绪状态下缺少无障碍名称。** 在歌曲、专辑预览就绪后，按钮可见且能点击，但三轮读取均得到空名称。禁用状态有文字。当前 [MakePage.kt](../android/src/main/kotlin/app/share2image/android/MakePage.kt) 的扩展浮动按钮图标没有描述，所用 Material 3 版本会清除文字槽的无障碍语义。建议给保存图标提供「导出 PNG」描述，再验证按钮只被朗读一次。本轮未更改产品代码，未使用 TalkBack 实听。
+**「导出 PNG」在就绪状态下缺少无障碍名称。** 在歌曲、专辑预览就绪后，按钮可见且能点击，但三轮读取均得到空名称。禁用状态有文字。当时 [MakePage.kt](../android/src/main/kotlin/app/share2image/android/MakePage.kt) 的扩展浮动按钮图标没有描述，所用 Material 3 版本会清除文字槽的无障碍语义。本轮未更改产品代码，未使用 TalkBack 实听。
 
 ### Android 17 设备
 

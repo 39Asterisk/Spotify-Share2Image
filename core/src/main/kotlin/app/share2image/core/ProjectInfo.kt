@@ -5,8 +5,8 @@ internal data class ProjectLink(val label: String, val value: String, val url: S
 
 /** 两端离线显示发布名称。版本和协议链接必须使用仓库中大小写完全一致的 Git 标签。 */
 internal object ProjectInfo {
-    const val RELEASE_NAME = "v1.0.0-beta.3"
-    const val TAG = "v1.0.0-beta.3"
+    const val RELEASE_NAME = "v1.0.0-Release"
+    const val TAG = "v1.0.0-release"
     val version = RELEASE_NAME.removePrefix("v")
     private const val AUTHOR = "39Asterisk"
     private const val REPOSITORY = "$AUTHOR/Spotify-Share2Image"
