@@ -1,5 +1,11 @@
 # Share2Image 测试记录
 
+## 2026-12-20 发布包 v1.0.0-beta.3
+
+[GitHub Actions](https://github.com/39Asterisk/Spotify-Share2Image/actions/runs/50637850720) 从提交 [d396652](https://github.com/39Asterisk/Spotify-Share2Image/commit/d3966527d6b8e2f50dc75133fab98a04b0393c7d6a02d1af5b2a8450699e3dd0) 重新构建了 [v1.0.0-beta.3](https://github.com/39Asterisk/Spotify-Share2Image/releases/tag/v1.0.0-beta.3)。Windows 测试、安装清单检查和 Android Lint 通过。Android APK 的版本名为 `1.0.0-beta.3`，版本码为 4，使用关闭调试的 Release 构建和原有调试证书。签名后核对了四种架构、16 KiB 对齐及 [SHA256SUMS.txt](https://github.com/39Asterisk/Spotify-Share2Image/releases/download/v1.0.0-beta.3/SHA256SUMS.txt) 中的四项摘要。
+
+以下记录按测试当时的版本名保留。其中 `1.0.0-Release`（版本码 3）是较早的本地构建，公开下载的 Beta 3 使用版本码 4。
+
 ## 2026-12-20 本地构建 v1.0.0-Release
 
 - Android 使用 Release 变体，版本名 `1.0.0-Release`、版本号 3。单一 APK 覆盖 arm64-v8a、armeabi-v7a、x86 和 x86_64。验签通过，签名证书与 v0.1.1 相同。已关闭应用调试，使用的仍是原有调试证书。16 KiB 对齐检查通过，Lint 为 0 错误、1 条依赖升级提醒。
@@ -66,7 +72,7 @@ Android 部分覆盖的编号为 1、3、4、6、8、11、15、18、19。输入�
 
 ## 2026-12-19 设置页项目信息
 
-Windows 和 Android 的设置页新增「关于 Share2Image」。已核对 [GitHub 标签 v0.1.1](https://github.com/39Asterisk/Spotify-Share2Image/releases/tag/v0.1.1)、作者、仓库名与该标签下的 [AGPL-3.0 许可文件](https://github.com/39Asterisk/Spotify-Share2Image/blob/v0.1.1/LICENSE)。本地测试包沿用此标签，未发布新版本。
+Windows 和 Android 的设置页新增「关于 Share2Image」。已核对 当时的标签 `v0.1.1`（现为 [v1.0.0-beta.2](https://github.com/39Asterisk/Spotify-Share2Image/releases/tag/v1.0.0-beta.2)）、作者、仓库名与该标签下的 [AGPL-3.0 许可文件](https://github.com/39Asterisk/Spotify-Share2Image/blob/v1.0.0-beta.2/LICENSE)。当时的本地测试包使用 `v0.1.1`，该轮未发布新版本。
 
 共享核心的项目链接与版本检查通过。Windows 17 项 JUnit 通过，已查看 448 像素宽浅色与 304 像素宽深色的设置区离屏预览。Android 主包及仪器测试包通过编译、验签和对齐检查，Lint 为 0 错误、4 条版本更新提醒。此阶段尚未上机，后续真机结果见本页顶部。
 
@@ -105,9 +111,9 @@ Windows 和 Android 的设置页新增「关于 Share2Image」。已核对 [GitH
 
 共享核心离线检查、真实链接、Android JVM 恢复规则和源码检查通过。Windows 16 项 JUnit 通过，包含保存期间切换资源、旧预览释放和输出快照一致性。用本轮打包的 `ssti.exe` 联网导出 6 张图，四种尺寸、透明圆角、重名保护、错误参数与异常配置检查通过。Android 主包与仪器测试 APK 完成编译、调试签名验证和对齐检查，Lint 为 0 错误、4 条版本更新提醒。未在 Android 真机或模拟器上运行，表中的本地耗时仅代表 Windows。
 
-## 2026-12-17 测试版 v0.1.1
+## 2026-12-17 Beta 2（应用版本 0.1.1）
 
-本次从独立的源码副本重新构建了 Windows 安装包、含 `ssti` 的免安装 ZIP 和 Android APK。三份成品的摘要见 [SHA256SUMS.txt](https://github.com/39Asterisk/Spotify-Share2Image/releases/download/v0.1.1/SHA256SUMS.txt)。
+本次从独立的源码副本重新构建了 Windows 安装包、含 `ssti` 的免安装 ZIP 和 Android APK。三份成品的摘要见 [SHA256SUMS.txt](https://github.com/39Asterisk/Spotify-Share2Image/releases/download/v1.0.0-beta.2/SHA256SUMS.txt)。
 
 | 范围 | 验证结果 |
 | --- | --- |
@@ -160,7 +166,7 @@ Windows 程序未做代码签名，未实际安装或卸载。本轮未在 Andro
 
 尚未在真机或模拟器执行 Android 仪器测试，系统实际回收进程后的恢复、真实分享和相册交互仍待设备验证。未执行 Windows 安装或卸载。
 
-## 2026-12-16 发布版 v0.1.0
+## 2026-12-16 Beta 1（应用版本 0.1.0）
 
 2026-12-16 在 Windows x64 构建。以下记录用于区分已执行的检查与仍需设备验证的项目。[验收清单](../spec/acceptance.json) 还包含手动场景，不能当作自动测试通过报告。
 
