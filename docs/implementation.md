@@ -86,7 +86,7 @@ pwsh -File .\tools\android-build.ps1 -Lint
 
 #### Android Release
 
-在项目根目录配置好 JDK 17、`ANDROID_HOME` 和签名密钥后，运行以下命令。将 `APK_KEYSTORE` 和 `APK_KEY_ALIAS` 环境变量分别设为本地密钥库路径和别名。由 `apksigner` 交互式读取密码。源码包不含签名密钥。
+正常发布使用 [GitHub Actions](#github-actions-发布流程)。如需本地构建，请配置 JDK 17、`ANDROID_HOME`，将 `APK_KEYSTORE`、`APK_KEY_ALIAS` 分别设为[专用发布密钥库](#配置-android-签名环境)路径和别名。在项目根目录运行以下命令，按 `apksigner` 提示输入密码，核对输出的证书 SHA-256 指纹与备份记录一致。
 
 ```powershell
 .\android\gradlew.bat -p android assembleRelease lintRelease
@@ -97,7 +97,7 @@ $version = .\tools\ci-version.ps1
 $output = "dist/$version"
 [void][IO.Directory]::CreateDirectory($output)
 $apk = Join-Path $output "Spotify-Share2Image_${version}_Android-Universal.apk"
-& "$tools/apksigner.bat" sign --ks $env:APK_KEYSTORE --ks-key-alias $env:APK_KEY_ALIAS --v4-signing-enabled false --out $apk $unsigned
+& "$tools/apksigner.bat" sign --ks $env:APK_KEYSTORE --ks-key-alias $env:APK_KEY_ALIAS --debuggable-apk-permitted false --v4-signing-enabled false --out $apk $unsigned
 if ($LASTEXITCODE) { throw 'APK 签名失败' }
 & "$tools/apksigner.bat" verify --verbose --print-certs $apk
 if ($LASTEXITCODE) { throw 'APK 验签失败' }
@@ -105,7 +105,7 @@ if ($LASTEXITCODE) { throw 'APK 验签失败' }
 if ($LASTEXITCODE) { throw 'APK 对齐检查失败' }
 ```
 
-v1.0.0-beta.3 使用 `versionCode = 4`，高于上次构建的 3。通用 APK 包含 arm64-v8a、armeabi-v7a、x86 和 x86_64，关闭应用调试。为使 v0.1.1 用户可直接升级，本地成品沿用旧版调试证书。使用其他证书重新签名会影响覆盖安装。
+已发布的 v1.0.0-beta.3 使用 `versionCode = 4`，通用 APK 包含 arm64-v8a、armeabi-v7a、x86 和 x86_64，已关闭应用调试，沿用旧版调试证书。下一个新标签开始使用专用发布密钥。首次换证的发布说明要提醒旧用户先保存需要的内容，再卸载重装一次。卸载会清除外观设置等应用私有数据。后续 Beta 和正式版使用同一密钥，并继续递增 `versionCode`。
 
 ### 可选的 Android 设备回归
 
@@ -123,9 +123,62 @@ adb shell am instrument -w app.share2image.android.test/app.share2image.android.
 
 ## GitHub Actions 发布流程
 
-[CI](../.github/workflows/ci.yml) 在 `main` 推送和 PR 中执行离线功能测试，构建时会下载依赖。Windows 还会测试 `ssti`、生成安装版和便携版并检查打包清单。Android 编译 Debug、未签名 Release 和设备测试包，执行 Lint、调试包验签和包对齐检查。实际设备回归和窗口交互仍在本地执行。
+[CI](../.github/workflows/ci.yml) 在 `main` 推送和 PR 中执行离线功能测试，构建时会下载依赖。Windows 还会测试 `ssti`、生成安装版和便携版并检查打包清单。Android 编译 Debug、未签名 Release 和设备测试包，执行 Lint、调试包验签和对齐检查，并用一次性测试密钥演练签名和验签。CI 不读取发布密钥。实际设备回归和窗口交互仍在本地执行。
 
-手动运行 CI 时可勾选 `online` 测试 Spotify 公开链接。手动构建和标签构建的附件都在 Actions 运行页保留 7 天。Dependabot 每周检查工作流依赖，更新通过 PR 审阅。
+手动运行 CI 时可勾选 `online` 测试 Spotify 公开链接。普通构建产物保留 7 天。Dependabot 每周检查工作流依赖，更新通过 PR 审阅。
+
+### 配置 Android 签名环境
+
+**发布密钥只生成一次。** 在可信 Windows 电脑上打开 PowerShell 7，将 `JAVA_HOME` 指向 JDK 17。以下示例在仓库外创建专用 JKS，按 [keytool](https://docs.oracle.com/en/java/javase/17/docs/specs/man/keytool.html) 提示设置密钥库密码和私钥密码。使用密码管理器保存强密码，不要把密码写进命令行。
+
+```powershell
+$keytool = Join-Path $env:JAVA_HOME 'bin/keytool.exe'
+$dir = Join-Path $env:LOCALAPPDATA 'Share2Image/Signing'
+[void][IO.Directory]::CreateDirectory($dir)
+$env:APK_KEYSTORE = Join-Path $dir 'release.jks'
+$env:APK_KEY_ALIAS = 'share2image'
+if (Test-Path -LiteralPath $env:APK_KEYSTORE) { throw '密钥库已存在，请核对并沿用原密钥。' }
+& $keytool -genkeypair -storetype JKS -keystore $env:APK_KEYSTORE -alias $env:APK_KEY_ALIAS `
+    -keyalg RSA -keysize 3072 -sigalg SHA256withRSA -validity 10000 -dname 'CN=Share2Image Release'
+if ($LASTEXITCODE) { throw '生成发布密钥失败' }
+```
+
+在同一窗口导出公开证书并计算指纹。应对 DER 证书文件计算 SHA-256，避免误填 JKS 或 APK 的哈希。
+
+```powershell
+$cert = Join-Path $dir 'release.der'
+& $keytool -exportcert -storetype JKS -keystore $env:APK_KEYSTORE -alias $env:APK_KEY_ALIAS -file $cert
+if ($LASTEXITCODE) { throw '导出证书失败' }
+$env:ANDROID_CERT_SHA256 = (Get-FileHash -LiteralPath $cert -Algorithm SHA256).Hash.ToLowerInvariant()
+$env:ANDROID_CERT_SHA256
+```
+
+将 JKS 离线加密备份，另存别名、两项密码和证书指纹，并验证备份可恢复。不要将密钥库、Base64 或密码放入仓库、构建产物或日志。保留历史密钥的独立备份，勿将其用于新标签。
+
+在仓库 **Settings → Environments** 新建 `android-signing`，先设置[环境保护规则](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments)。
+
+1. 选择 **Selected branches and tags**，只添加两条 **Tag** 规则 `v*.*.*-beta.*` 和 `v*.*.*-release`。通过[标签规则集](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets)限制能创建、修改和删除发布标签的人员。
+2. 建议设置 **Required reviewers**，禁止管理员跳过审批。单人维护时可将自己设为审批人并关闭 **Prevent self-review**。
+3. 在该环境中填写以下五项。请勿将发布密钥设为整个仓库可用的 Secret。
+
+| 位置 | 名称 | 填入内容 |
+| --- | --- | --- |
+| Environment secrets | `ANDROID_KEYSTORE_B64` | 下方复制的单行 JKS Base64 |
+| Environment secrets | `ANDROID_STORE_PASSWORD` | 密钥库密码 |
+| Environment secrets | `ANDROID_KEY_PASSWORD` | 私钥密码。如果生成时回车沿用库密码，此项也填写库密码 |
+| Environment variables | `ANDROID_KEY_ALIAS` | 本例为 `share2image` |
+| Environment variables | `ANDROID_CERT_SHA256` | 上方输出的证书指纹，64 个小写十六进制字符，无冒号 |
+
+Base64 只做编码，[单项 Secret 上限为 48 KB](https://docs.github.com/en/actions/reference/security/secrets)。先关闭剪贴板历史、云同步和第三方剪贴板管理器，打开 `ANDROID_KEYSTORE_B64` 的输入框。回到同一 PowerShell 窗口运行以下代码，粘贴到 GitHub 并保存，再回到终端按回车清空剪贴板。如曾开启历史记录，还需清除历史副本。
+
+```powershell
+try {
+    Set-Clipboard -Value ([Convert]::ToBase64String([IO.File]::ReadAllBytes($env:APK_KEYSTORE)))
+    [void](Read-Host '已复制密钥库，粘贴并保存后按回车清空剪贴板')
+} finally {
+    Set-Clipboard -Value ''
+}
+```
 
 ### 标签与命名
 
@@ -135,18 +188,21 @@ adb shell am instrument -w app.share2image.android.test/app.share2image.android.
 | `v1.0.1-release` | `v1.0.1-Release` | `Spotify-Share2Image v1.0.1-Release` · `Spotify-Share2Image_v1.0.1-Release_` |
 
 1. 同步更新 `ProjectInfo.kt` 的 `RELEASE_NAME` 和小写 `TAG`、Android 的 `versionName` 和递增的 `versionCode`、Windows 的 `--app-version` 及安装器版本。Beta 的序号从 1 开始。历史 `v1.0.0-beta.1` 附件为保留旧链接省略了后缀，后续 Beta 保留完整后缀。
-2. 在目标提交通过 CI 后推送新标签。[Release 工作流](../.github/workflows/release.yml) 在标签提交上重新构建，校验应用版本和标签，并与历史标签比较 Android 版本号。仅创建草稿，Beta 自动勾选预发布。
-3. 草稿含 Windows 两个包、标签对应的源码 ZIP、三项 `SHA256SUMS.txt` 以及自动生成的更新说明。Android 签名密钥仅在本地使用。请勿把 `-debug.apk` 或 `-unsigned.apk` 附到草稿。
+2. 目标提交合入 `main` 并通过 CI 后，在该提交上推送新标签。[Release 工作流](../.github/workflows/release.yml) 重新构建，核对提交属于 `main` 历史、标签与应用版本匹配、Android 版本码递增。
+3. 如已配置审批，先核对标签、提交和工作流改动，再批准 `android-signing`。独立签名作业核对本次构建的未签名 APK 哈希，在临时目录还原密钥库，签名后清理密钥库并验签。缺少配置、证书指纹不匹配、使用调试证书或 APK 检查失败都会阻止创建草稿。
+4. 草稿含两个 Windows 包、签名后的 `_Android-Universal.apk`、源码 ZIP、这四个文件的 `SHA256SUMS.txt` 及自动生成的更新说明。Beta 自动勾选预发布。复核后手动发布，无需另行补传 APK。
+
+签名 APK 作为 [Actions 产物](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/download-workflow-artifacts)保留 1 天。公开仓库中，登录 GitHub 的用户可在正式发布前下载该产物。
 
 ### 重建已有版本
 
 在 Actions 中手动运行 Share2Image Release，选择包含版本修改的分支，并在 `rebuild_tag` 中填写已有的 Git 标签，例如 `v1.0.0-beta.3`。该标签必须与源码版本匹配，且指向构建提交或其祖先。若标签仍在旧提交上，Android 版本码必须高于旧包。
 
-手动运行仅在 Actions 中保存文件，保留 7 天。把同一次运行的 `_Rebuild` 解压至空目录 `dist/draft`，再按下节处理 `_Android-Universal-unsigned`。确认四个文件及校验清单无误后，将标签指向该次运行的提交，并更新原发布页和附件。工作流不会自动移动标签或覆盖公开发布。
+手动重建不使用发布密钥，不移动标签、不修改发布页。重建产物保留 7 天。`_Rebuild` 含两个 Windows 包、源码 ZIP 和三项校验清单，待签名的 APK 单独保存在 `_Android-Universal-unsigned` 中。不要把调试包或未签名包作为发布附件。
 
-### 在本地补齐 Android 包
+### 手动重建后在本地签名
 
-切换到本次 Actions 构建的提交。将草稿或重建产物中的四个文件放到空目录 `dist/draft`，再把同一次 Actions 运行中以 `_Android-Universal-unsigned` 结尾的附件解压到 `dist`。对照运行摘要核验待签名文件的 SHA-256。按上文 Android Release 的说明设置 JDK、SDK 和密钥环境变量，密码只在本地输入。
+切换到本次构建的可信提交。把同一次运行的 `_Rebuild` 解压到空目录 `dist/draft`，把 `_Android-Universal-unsigned` 解压到 `dist`。按上文 [Android Release](#android-release) 的说明配置本地环境，对照运行摘要核验待签名 APK 的 SHA-256。
 
 ```powershell
 $version = .\tools\ci-version.ps1
@@ -154,17 +210,17 @@ $unsigned = "dist/Spotify-Share2Image_${version}_Android-Universal-unsigned.apk"
 Get-FileHash -Algorithm SHA256 -LiteralPath $unsigned
 ```
 
-确认一致后运行以下命令。
+确认一致后，从可信备份记录取得正式证书指纹，设为 `$env:ANDROID_CERT_SHA256` 或通过 `-CertificateSha256` 传给脚本。不要从待核验的 APK 提取预期值。
 
 ```powershell
 $tools = Join-Path $env:ANDROID_HOME 'build-tools/36.0.0'
 $signed = "dist/Spotify-Share2Image_${version}_Android-Universal.apk"
-& "$tools/apksigner.bat" sign --ks $env:APK_KEYSTORE --ks-key-alias $env:APK_KEY_ALIAS --v4-signing-enabled false --out $signed $unsigned
+& "$tools/apksigner.bat" sign --ks $env:APK_KEYSTORE --ks-key-alias $env:APK_KEY_ALIAS --debuggable-apk-permitted false --v4-signing-enabled false --out $signed $unsigned
 if ($LASTEXITCODE) { throw 'APK 签名失败' }
 .\tools\finish-android-release.ps1 -Directory dist/draft -Apk $signed
 ```
 
-脚本会核对原签名证书、应用 ID、版本、架构、调试标记、对齐和草稿文件哈希。通过后，上传 `dist/draft` 中新增的 `_Android-Universal.apk`，用四项清单替换草稿里的 `SHA256SUMS.txt`。检查发布说明和预发布标记，再手动发布。
+[本地收尾脚本](../tools/finish-android-release.ps1) 核对重建产物的文件哈希及 APK 的证书、应用 ID、版本、架构、调试标记和对齐，拒绝历史调试签名。通过后，`dist/draft` 会新增签名 APK，校验清单更新为四项。该脚本不上传文件。换证前的历史版本保留原签名，避免用新证书替换旧版附件。
 
 ## 维护约定
 

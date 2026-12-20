@@ -14,13 +14,19 @@ on:
   workflow_call:
     inputs:
       save_unsigned:
-        description: 为发布流程保留待本地签名的 APK
+        description: 为发布流程保留未签名的 APK
         type: boolean
         default: false
     outputs:
       version:
         description: 与应用内一致的发布名称
         value: ${{ jobs.windows.outputs.version }}
+      unsigned_id:
+        description: 本次 Android 构建的未签名产物 ID
+        value: ${{ jobs.android.outputs.unsigned_id }}
+      unsigned_sha256:
+        description: 通过发布检查的未签名 APK 文件哈希
+        value: ${{ jobs.android.outputs.unsigned_sha256 }}
 
 # 只读源码。测试产物保存在 Actions 运行记录，不创建 Release。
 permissions:
@@ -112,6 +118,9 @@ jobs:
     name: Android
     runs-on: ubuntu-24.04
     timeout-minutes: 35
+    outputs:
+      unsigned_id: ${{ steps.unsigned.outputs.artifact-id }}
+      unsigned_sha256: ${{ steps.check.outputs.sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -143,7 +152,7 @@ jobs:
           bash android/gradlew -p android --no-daemon --console=plain \
             assembleDebug assembleDebugAndroidTest assembleRelease lintRelease
 
-      - name: 校验调试包签名和两种 APK 的对齐
+      - name: 校验调试包并整理两个 APK
         shell: bash
         run: |
           apk=android/build/outputs/apk/debug/Share2Image-debug.apk
@@ -151,10 +160,18 @@ jobs:
           "$tools/apksigner" verify --verbose "$apk"
           "$tools/zipalign" -c -P 16 4 "$apk"
           unsigned=android/build/outputs/apk/release/Share2Image-release-unsigned.apk
-          "$tools/zipalign" -c -P 16 4 "$unsigned"
           mv "$apk" "${PREFIX}_Android-Universal-debug.apk"
           mv "$unsigned" "${PREFIX}_Android-Universal-unsigned.apk"
-          sha256sum "${PREFIX}_Android-Universal-unsigned.apk" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: 检查未签名包并用一次性密钥测试签名和验签
+        id: check
+        shell: pwsh
+        run: |
+          $apk = "${env:PREFIX}_Android-Universal-unsigned.apk"
+          ./tools/test-android-signing.ps1 -Apk $apk
+          $hash = (Get-FileHash -LiteralPath $apk -Algorithm SHA256).Hash.ToLowerInvariant()
+          "sha256=$hash" >> $env:GITHUB_OUTPUT
+          "$hash  $apk" >> $env:GITHUB_STEP_SUMMARY
 
       # 云端临时调试证书与已发布的 APK 不同。此包仅供独立测试设备使用。
       - name: 保存测试 APK
@@ -167,8 +184,9 @@ jobs:
           compression-level: 0
           retention-days: 7
 
-      # 签名在本地完成。不要将待签名文件作为可安装的 Release 附件。
+      # 仅供独立签名作业或手动重建使用，禁止直接附到 Release。
       - name: 保存待签名的 Release APK
+        id: unsigned
         if: github.ref_type == 'tag' || inputs.save_unsigned
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

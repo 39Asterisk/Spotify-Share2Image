@@ -4,11 +4,13 @@
 param(
     [Parameter(Mandatory)] [string] $Directory,
     [Parameter(Mandatory)] [string] $Apk,
-    [string] $SdkPath = $env:ANDROID_HOME
+    [string] $SdkPath = $env:ANDROID_HOME,
+    [string] $CertificateSha256 = $env:ANDROID_CERT_SHA256
 )
 $ErrorActionPreference = 'Stop'
-if (!$SdkPath) { throw '请设置 ANDROID_HOME 或指定 -SdkPath。' }
-$tools = Join-Path $SdkPath 'build-tools/36.0.0'
+if ($CertificateSha256 -notmatch '\A[0-9a-fA-F]{64}\z') {
+    throw '请通过 -CertificateSha256 或 ANDROID_CERT_SHA256 提供正式证书的 64 位十六进制 SHA-256 指纹。'
+}
 $root = Split-Path -Parent $PSScriptRoot
 $Directory = (Get-Item -LiteralPath $Directory).FullName
 $Apk = (Get-Item -LiteralPath $Apk).FullName
@@ -30,25 +32,14 @@ $sums = foreach ($suffix in 'Windows-x64-Installer.exe', 'Windows-x64-Portable.z
     $line
 }
 
-# 对临时副本验签，确保最终交付的正是通过检查的文件。证书指纹取自 v1.0.0-Release。
+# 对临时副本验签，确保最终交付的正是通过检查的文件。
 $name = "${prefix}_Android-Universal.apk"
 $target = Join-Path $Directory $name
 $temp = Join-Path $Directory ([guid]::NewGuid().ToString('N') + '.apk')
 try {
     [IO.File]::Copy($Apk, $temp)
-    $fingerprint = 'c86d88f2ee29d973a87c499a5d1d03b84fc2026ded31fea6105e34bcdef6a067'
-    $certs = @(& "$tools/apksigner.bat" verify --print-certs $temp | Where-Object { $_ -match '^Signer #\d+ certificate SHA-256 digest:' })
-    if ($LASTEXITCODE -or $certs.Count -ne 1 -or $certs[0] -ne "Signer #1 certificate SHA-256 digest: $fingerprint") {
-        throw 'APK 验签失败或签名证书与已发布版本不符。'
-    }
-    $badging = @(& "$tools/aapt2.exe" dump badging $temp)
-    $expected = "package: name='app.share2image.android' versionCode='$code' versionName='$($release.Substring(1))'"
-    if ($LASTEXITCODE -or !$badging[0].StartsWith($expected) -or ($badging -match '^application-debuggable') -or
-        $badging -cnotcontains "native-code: 'arm64-v8a' 'armeabi-v7a' 'x86' 'x86_64'") {
-        throw "APK 的包名、版本、调试标志或架构与 $release 通用发布包不符。"
-    }
-    & "$tools/zipalign.exe" -c -P 16 4 $temp
-    if ($LASTEXITCODE) { throw 'APK 对齐检查失败。' }
+    & "$PSScriptRoot/verify-android-release.ps1" -Apk $temp -Version $release -VersionCode $code `
+        -CertificateSha256 $CertificateSha256 -SdkPath $SdkPath
 
     $hash = (Get-FileHash -LiteralPath $temp -Algorithm SHA256).Hash.ToLowerInvariant()
     $apkLine = "$hash  $name"

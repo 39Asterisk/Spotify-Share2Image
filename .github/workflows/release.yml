@@ -23,13 +23,11 @@ jobs:
     with:
       save_unsigned: true
 
-  draft:
-    name: 准备发布文件
+  prepare:
+    name: 核对标签并准备源码
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    permissions:
-      contents: write
     env:
       VERSION: ${{ needs.build.outputs.version }}
       PREFIX: Spotify-Share2Image_${{ needs.build.outputs.version }}
@@ -48,16 +46,20 @@ jobs:
           [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-(Release|beta\.[1-9][0-9]*)$ ]]
           target="${VERSION,,}"
           [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          scope=()
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
             [[ "$REBUILD_TAG" == "$target" ]]
             git merge-base --is-ancestor "refs/tags/$target" HEAD
+            scope=(--merged HEAD)
           else
             [[ "$target" == "$GITHUB_REF_NAME" ]]
             [[ "$(git rev-parse "$GITHUB_REF^{commit}")" == "$GITHUB_SHA" ]]
+            git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main
           fi
           current=$(awk '$1=="versionCode" && $2=="=" {print $3}' android/build.gradle)
           [[ "$current" =~ ^[1-9][0-9]*$ ]]
-          git tag --merged HEAD --list 'v*.*.*-release' 'v*.*.*-beta.*' | while IFS= read -r tag; do
+          # 新发布即使指向 main 的较早提交，也要高于所有已发布标签的版本码。
+          git tag "${scope[@]}" --list 'v*.*.*-release' 'v*.*.*-beta.*' | while IFS= read -r tag; do
             if [[ "$tag" == "$target" && "$(git rev-parse "refs/tags/$tag^{commit}")" == "$GITHUB_SHA" ]]; then
               continue
             fi
@@ -68,16 +70,34 @@ jobs:
             fi
           done
 
+      - name: 从通过检查的提交导出源码
+        shell: bash
+        run: |
+          mkdir draft
+          git archive --format=zip --prefix="$PREFIX/" -o "draft/${PREFIX}_Source.zip" HEAD
+
+      - name: 保存标签源码供草稿作业使用
+        if: github.event_name == 'push'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ env.PREFIX }}_Source
+          path: draft/${{ env.PREFIX }}_Source.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+      # 手动重建可从分支发起，只提供本地处理所需的附件，不能进入签名环境。
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: github.event_name == 'workflow_dispatch'
         with:
           name: ${{ env.PREFIX }}_Windows-x64
           path: draft
 
-      - name: 从构建提交导出源码并校验附件
+      - name: 生成手动重建的三项清单
+        if: github.event_name == 'workflow_dispatch'
         shell: bash
         run: |
           set -euo pipefail
-          git archive --format=zip --prefix="$PREFIX/" -o "draft/${PREFIX}_Source.zip" HEAD
           cd draft
           files=("${PREFIX}_Windows-x64-Installer.exe" "${PREFIX}_Windows-x64-Portable.zip" "${PREFIX}_Source.zip")
           for file in "${files[@]}"; do test -s "$file"; done
@@ -98,19 +118,160 @@ jobs:
           compression-level: 0
           retention-days: 7
 
-      # 只上传明确列出的附件。Debug 和待签名 APK 留在 Actions 中。
-      - name: 生成更新说明并保存为草稿
-        if: github.event_name == 'push'
+  sign:
+    name: 签署 Android 发布包
+    needs: [build, prepare]
+    if: github.event_name == 'push' && github.ref_type == 'tag' && github.event.created && !github.event.deleted
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: {}
+    environment: android-signing
+    outputs:
+      signed_sha256: ${{ steps.verify.outputs.sha256 }}
+    env:
+      PREFIX: Spotify-Share2Image_${{ needs.build.outputs.version }}
+    steps:
+      # 不检出仓库，不运行 Gradle。只处理同一次构建中通过发布检查的 APK。
+      - name: 检查签名配置和构建标识
+        shell: bash
+        env:
+          ARTIFACT_ID: ${{ needs.build.outputs.unsigned_id }}
+          PIN: ${{ vars.ANDROID_CERT_SHA256 }}
+          KEY_ALIAS: ${{ vars.ANDROID_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          [[ "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]
+          if [[ ! "$PIN" =~ ^[0-9a-f]{64}$ || -z "$KEY_ALIAS" ]]; then
+            echo "::error::请在 android-signing 环境配置 ANDROID_KEY_ALIAS 和 ANDROID_CERT_SHA256。"
+            exit 1
+          fi
+          if [[ "$PIN" == c86d88f2ee29d973a87c499a5d1d03b84fc2026ded31fea6105e34bcdef6a067 ]]; then
+            echo "::error::不能使用旧的 Android 调试证书。"
+            exit 1
+          fi
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.unsigned_id }}
+          path: input
+
+      - name: 核对待签名文件并检查 Android SDK
+        shell: bash
+        env:
+          EXPECTED: ${{ needs.build.outputs.unsigned_sha256 }}
+        run: |
+          set -euo pipefail
+          apk="input/${PREFIX}_Android-Universal-unsigned.apk"
+          [[ -f "$apk" && ! -L "$apk" && "$EXPECTED" =~ ^[0-9a-f]{64}$ ]]
+          echo "$EXPECTED  $apk" | sha256sum --check -
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          if [[ ! -x "$tools/apksigner" || ! -x "$tools/zipalign" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'build-tools;36.0.0'
+          fi
+          "$tools/zipalign" -c -P 16 4 "$apk"
+
+      - name: 用环境密钥签名
+        shell: pwsh
+        env:
+          TMPDIR: ${{ runner.temp }}
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ vars.ANDROID_KEY_ALIAS }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          if (!$env:ANDROID_KEYSTORE_B64 -or !$env:ANDROID_STORE_PASSWORD -or !$env:ANDROID_KEY_PASSWORD) {
+              throw 'android-signing 环境缺少密钥库或密码。'
+          }
+          $dir = [IO.Directory]::CreateTempSubdirectory('apk-sign-')
+          $ks = Join-Path $dir.FullName 'release.jks'
+          try {
+              [IO.File]::WriteAllBytes($ks, [Convert]::FromBase64String($env:ANDROID_KEYSTORE_B64))
+              $env:ANDROID_KEYSTORE_B64 = $null
+              & "$env:ANDROID_HOME/build-tools/36.0.0/apksigner" sign --ks $ks `
+                  --ks-key-alias $env:ANDROID_KEY_ALIAS --ks-pass env:ANDROID_STORE_PASSWORD `
+                  --key-pass env:ANDROID_KEY_PASSWORD --debuggable-apk-permitted false `
+                  --v4-signing-enabled false --out "${env:PREFIX}_Android-Universal.apk" `
+                  "input/${env:PREFIX}_Android-Universal-unsigned.apk"
+          } finally {
+              [IO.File]::Delete($ks)
+              $dir.Delete()
+          }
+
+      - name: 验签并核对唯一的正式证书
+        id: verify
+        shell: bash
+        env:
+          PIN: ${{ vars.ANDROID_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          apk="${PREFIX}_Android-Universal.apk"
+          report=$("$tools/apksigner" verify --verbose --print-certs "$apk")
+          certs=$(grep -E '^Signer .* certificate SHA-256 digest:' <<< "$report")
+          if [[ "$certs" != "Signer #1 certificate SHA-256 digest: $PIN" ]] ||
+             grep -Eiq '^Signer #1 certificate DN: .*CN[[:space:]]*=[[:space:]]*"?Android[[:space:]]+Debug' <<< "$report"; then
+            echo "::error::Android 证书不符或使用了调试证书。"
+            exit 1
+          fi
+          "$tools/zipalign" -c -P 16 4 "$apk"
+          echo "sha256=$(sha256sum "$apk" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+          echo "Android 签名证书 SHA-256 $PIN" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: 仅传递已验签的安装包
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ env.PREFIX }}_Android-Universal-signed
+          path: ${{ env.PREFIX }}_Android-Universal.apk
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  draft:
+    name: 创建发布草稿
+    needs: [build, prepare, sign]
+    if: github.event_name == 'push' && needs.sign.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+      PREFIX: Spotify-Share2Image_${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ env.PREFIX }}_Windows-x64
+          path: draft
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ env.PREFIX }}_Source
+          path: draft
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ env.PREFIX }}_Android-Universal-signed
+          path: draft
+
+      - name: 核对标签和四项附件，生成更新说明并保存为草稿
         shell: bash
         working-directory: draft
         env:
           GH_TOKEN: ${{ github.token }}
+          SIGNED_SHA256: ${{ needs.sign.outputs.signed_sha256 }}
         run: |
           set -euo pipefail
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)" == "$GITHUB_SHA" ]]
+          [[ "$SIGNED_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          echo "$SIGNED_SHA256  ${PREFIX}_Android-Universal.apk" | sha256sum --check -
+          files=("${PREFIX}_Android-Universal.apk" "${PREFIX}_Windows-x64-Installer.exe"
+                 "${PREFIX}_Windows-x64-Portable.zip" "${PREFIX}_Source.zip")
+          for file in "${files[@]}"; do test -s "$file"; done
+          sha256sum "${files[@]}" > SHA256SUMS.txt
+          sha256sum --check SHA256SUMS.txt
           flags=()
           if [[ "$VERSION" == *-beta.* ]]; then flags+=(--prerelease); fi
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
             --verify-tag --draft --generate-notes --title "Spotify-Share2Image $VERSION" "${flags[@]}" \
-            "${PREFIX}_Windows-x64-Installer.exe" "${PREFIX}_Windows-x64-Portable.zip" \
-            "${PREFIX}_Source.zip" SHA256SUMS.txt
-          echo "已创建草稿。请在本地签名并验证 Android 包，然后补充 APK、更新 SHA256SUMS.txt 并复核发布说明。" >> "$GITHUB_STEP_SUMMARY"
+            "${files[@]}" SHA256SUMS.txt
+          echo "已创建草稿，含已签名 APK、Windows 两个包、源码和四项清单。请复核更新说明后手动发布。" >> "$GITHUB_STEP_SUMMARY"

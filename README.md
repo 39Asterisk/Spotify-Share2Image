@@ -49,6 +49,8 @@
 
 可用发布目录中的 `SHA256SUMS.txt` 核对这四个文件。Windows 程序未做代码签名。此版 Android APK 使用 Release 构建，沿用 v0.1.1 的调试签名。
 
+从下一版起，Android 的 Beta 和正式版共用一把专用发布密钥。**从 v1.0.0-beta.3 或更早版本首次升级到新签名版本时，需要卸载重装一次。** 卸载会清除外观设置等应用私有数据，请先保存需要的内容。之后可正常覆盖升级。
+
 ## 快速开始
 
 ### Windows
@@ -121,7 +123,7 @@ Android Release 构建和签名步骤见[构建与维护指南](docs/implementat
 
 推送到 `main` 或向它提交 PR 时，[Share2Image CI](https://github.com/39Asterisk/Spotify-Share2Image/actions/workflows/ci.yml) 并行检查 Windows 和 Android。手动选择 **Run workflow** 可以下载 Windows 安装版、便携版和 Android 调试包，保留 7 天。调试包仅供测试，不能覆盖安装已发布的 APK。
 
-新建 Beta 或正式版标签后，工作流会[准备发布草稿](docs/implementation.md#github-actions-发布流程)。正式下载请前往 [Releases](https://github.com/39Asterisk/Spotify-Share2Image/releases)。
+维护者首次发布前需[配置 Android 签名环境](docs/implementation.md#配置-android-签名环境)。在 `main` 历史提交上新建 Beta 或正式版标签后，工作流会自动签名、验签并[准备发布草稿](docs/implementation.md#github-actions-发布流程)，由维护者复核后手动发布。正式下载请前往 [Releases](https://github.com/39Asterisk/Spotify-Share2Image/releases)。
 
 ## 引用项目与致谢
 
