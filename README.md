@@ -5,6 +5,10 @@
 <h1 align="center">Spotify-Share2Image</h1>
 
 <p align="center">
+  <a href="https://github.com/39Asterisk/Spotify-Share2Image/actions/workflows/ci.yml"><img src="https://github.com/39Asterisk/Spotify-Share2Image/actions/workflows/ci.yml/badge.svg?branch=main" alt="Windows 与 Android 构建状态"></a>
+</p>
+
+<p align="center">
   把 Spotify 歌曲、专辑或歌单链接变成 PNG 分享卡。<br>
   <strong>v1.0.0-Release · Windows 10 / 11 x64 · Android 10+</strong>
 </p>

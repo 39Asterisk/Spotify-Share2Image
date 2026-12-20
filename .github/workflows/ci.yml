@@ -1,0 +1,174 @@
+name: Share2Image CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      online:
+        description: 额外访问 Spotify 测试公开歌曲、专辑和歌单
+        type: boolean
+        default: false
+  workflow_call:
+    outputs:
+      version:
+        description: 与应用内一致的发布名称
+        value: ${{ jobs.windows.outputs.version }}
+
+# 只读源码。测试产物保存在 Actions 运行记录，不创建 Release。
+permissions:
+  contents: read
+
+concurrency:
+  group: share2image-ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref_type == 'branch') }}
+
+jobs:
+  windows:
+    name: Windows x64
+    outputs:
+      version: ${{ steps.version.outputs.name }}
+    runs-on: windows-2025
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: 核对发布名称和 Git 标签
+        id: version
+        run: |
+          $version = ./tools/ci-version.ps1
+          "name=$version" >> $env:GITHUB_OUTPUT
+          "PREFIX=Spotify-Share2Image_$version" >> $env:GITHUB_ENV
+
+      - name: 源码检查
+        run: |
+          ./tools/check-source.ps1
+          ./tools/test-source.ps1
+
+      - name: 安装 UCRT64 C++ 编译器
+        id: msys2
+        uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
+        with:
+          msystem: UCRT64
+          update: true
+          install: mingw-w64-ucrt-x86_64-gcc
+
+      - name: 核对版本、测试核心并构建 Windows 应用
+        env:
+          ONLINE: ${{ github.event_name == 'workflow_dispatch' && inputs.online }}
+          MSYS2_LOCATION: ${{ steps.msys2.outputs.msys2-location }}
+        run: |
+          $env:CXX = Join-Path $env:MSYS2_LOCATION 'ucrt64/bin/g++.exe'
+          if (!(Test-Path -LiteralPath $env:CXX)) { throw '缺少 UCRT64 g++' }
+          # 复用项目 Wrapper 锁定的 Gradle 9.1.0，无需在机器上预装 Gradle。
+          $env:GRADLE_USER_HOME = Join-Path $env:RUNNER_TEMP 'share2image-gradle'
+          & ./android/gradlew.bat --version
+          if ($LASTEXITCODE -ne 0) { throw 'Gradle Wrapper 初始化失败' }
+          $gradle = @(Get-Item -Path "$env:GRADLE_USER_HOME/wrapper/dists/gradle-9.1.0-bin/*/gradle-9.1.0")
+          if ($gradle.Count -ne 1) { throw '未找到唯一的 Gradle 9.1.0 目录' }
+          $homeDir = $gradle[0].FullName
+          $online = $env:ONLINE -eq 'true'
+          ./tools/test-core.ps1 -IncludeAndroid -GradleHome $homeDir -Online:$online
+          ./windows/build.ps1 -Jdk $env:JAVA_HOME -Gradle "$homeDir/bin/gradle.bat"
+          ./tools/test-windows.ps1 -Online:$online
+
+      - name: 生成安装包、便携版并检查安装清单
+        run: |
+          ./tools/package-windows.ps1
+          ./tools/test-packaging.ps1 -Compile
+          Rename-Item -LiteralPath dist/Share2Image-Setup.exe -NewName "${env:PREFIX}_Windows-x64-Installer.exe"
+          Rename-Item -LiteralPath dist/Share2Image-Windows-x64-Portable.zip -NewName "${env:PREFIX}_Windows-x64-Portable.zip"
+
+      - name: 保存 Windows 构建产物
+        if: github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ env.PREFIX }}_Windows-x64
+          path: |
+            dist/${{ env.PREFIX }}_Windows-x64-Installer.exe
+            dist/${{ env.PREFIX }}_Windows-x64-Portable.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  android:
+    name: Android
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: 核对发布名称和 Git 标签
+        shell: pwsh
+        run: |
+          $version = ./tools/ci-version.ps1
+          "PREFIX=Spotify-Share2Image_$version" >> $env:GITHUB_ENV
+
+      - name: 检查 Android SDK 36
+        shell: bash
+        run: |
+          if [[ ! -f "$ANDROID_HOME/platforms/android-36/android.jar" ||
+                ! -x "$ANDROID_HOME/build-tools/36.0.0/apksigner" ||
+                ! -x "$ANDROID_HOME/build-tools/36.0.0/zipalign" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0' 'platform-tools'
+          fi
+
+      - name: 编译 Debug、设备测试和未签名 Release，运行 Lint
+        shell: bash
+        run: |
+          bash android/gradlew -p android --no-daemon --console=plain \
+            assembleDebug assembleDebugAndroidTest assembleRelease lintRelease
+
+      - name: 校验调试包签名和两种 APK 的对齐
+        shell: bash
+        run: |
+          apk=android/build/outputs/apk/debug/Share2Image-debug.apk
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          "$tools/apksigner" verify --verbose "$apk"
+          "$tools/zipalign" -c -P 16 4 "$apk"
+          unsigned=android/build/outputs/apk/release/Share2Image-release-unsigned.apk
+          "$tools/zipalign" -c -P 16 4 "$unsigned"
+          mv "$apk" "${PREFIX}_Android-Universal-debug.apk"
+          mv "$unsigned" "${PREFIX}_Android-Universal-unsigned.apk"
+          sha256sum "${PREFIX}_Android-Universal-unsigned.apk" >> "$GITHUB_STEP_SUMMARY"
+
+      # 云端临时调试证书与已发布的 APK 不同。此包仅供独立测试设备使用。
+      - name: 保存测试 APK
+        if: github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ env.PREFIX }}_Android-Universal-debug
+          path: ${{ env.PREFIX }}_Android-Universal-debug.apk
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+      # 签名在本地完成。不要将待签名文件作为可安装的 Release 附件。
+      - name: 保存待签名的 Release APK
+        if: github.ref_type == 'tag'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ env.PREFIX }}_Android-Universal-unsigned
+          path: ${{ env.PREFIX }}_Android-Universal-unsigned.apk
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7

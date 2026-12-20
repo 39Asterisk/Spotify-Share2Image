@@ -11,13 +11,27 @@ import javax.imageio.ImageIO
 private const val SONG = "1c8gk2PeTE04A1pIDH9YMk"
 private const val ADDRESS = "https://open.spotify.com/track/$SONG"
 
+/** 核对发布名称与小写标签，返回 jpackage 和安装器文件版本共用的三段数字。 */
+private fun checkReleaseVersion(name: String, tag: String): String {
+    val match = Regex("""v(\d+\.\d+\.\d+)-(?:Release|beta\.[1-9]\d*)""").matchEntire(name)
+        ?: error("发布名称应为 vX.Y.Z-Release 或 vX.Y.Z-beta.N，实际为 $name。")
+    check(tag == name.lowercase()) { "Git 标签 $tag 与发布名称 $name 不一致。" }
+    return match.groupValues[1]
+}
+
 /** 核对设置里的公开链接。发布时还要让界面、GitHub 标签和安装包的版本保持一致。 */
 private fun checkProjectInfo() {
+    check(checkReleaseVersion("v1.0.0-beta.2", "v1.0.0-beta.2") == "1.0.0")
+    check(checkReleaseVersion("v1.0.1-beta.1", "v1.0.1-beta.1") == "1.0.1")
+    check(checkReleaseVersion("v1.0.1-Release", "v1.0.1-release") == "1.0.1")
+    rejects<IllegalStateException> { checkReleaseVersion("v1.0.1", "v1.0.1-beta.1") }
+    rejects<IllegalStateException> { checkReleaseVersion("v1.0.1-Release", "v1.0.1-Release") }
+    rejects<IllegalStateException> { checkReleaseVersion("v1.0.1-beta.1", "v1.0.1-beta.2") }
+
     val repo = "39Asterisk/Spotify-Share2Image"
     val home = "https://github.com/$repo"
     val tag = ProjectInfo.TAG
-    check(ProjectInfo.RELEASE_NAME.matches(Regex("""v\d+\.\d+\.\d+(?:-Release)?""")))
-    check(tag == ProjectInfo.RELEASE_NAME.lowercase())
+    val numeric = checkReleaseVersion(ProjectInfo.RELEASE_NAME, tag)
     check(ProjectInfo.links == listOf(
         ProjectLink("GitHub 仓库", repo, home),
         ProjectLink("作者", "39Asterisk", "https://github.com/39Asterisk"),
@@ -29,7 +43,6 @@ private fun checkProjectInfo() {
     }
     val root = System.getProperty("share2image.root") ?: return
     val version = ProjectInfo.version
-    val numeric = version.removeSuffix("-Release")
     check(File(root, "android/build.gradle").readText().contains("versionName = '$version'"))
     check(File(root, "windows/build.ps1").readText().contains("'--app-version', '$numeric'"))
     val installer = File(root, "installer/Share2Image.iss").readLines()
