@@ -14,8 +14,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/39Asterisk/Spotify-Share2Image/releases/tag/v1.0.0-beta.3">GitHub Release</a> ·
+  <a href="https://github.com/39Asterisk/Spotify-Share2Image/releases/tag/v1.0.0-beta.3">下载 Beta 3</a> ·
   <a href="#发布文件">发布文件</a> ·
+  <a href="#版本记录">版本记录</a> ·
   <a href="#快速开始">快速开始</a> ·
   <a href="#windows-命令行">命令行</a> ·
   <a href="#从源码构建">从源码构建</a> ·
@@ -40,14 +41,16 @@
 
 ## 发布文件
 
-| 平台 | v1.0.0-beta.3 文件名 | 说明 |
+| 平台 | 下载 v1.0.0-beta.3 | 说明 |
 | --- | --- | --- |
-| Windows 安装版 | `Spotify-Share2Image_v1.0.0-beta.3_Windows-x64-Installer.exe` | 可将 `ssti` 添加到用户 PATH |
-| Windows 便携版 | `Spotify-Share2Image_v1.0.0-beta.3_Windows-x64-Portable.zip` | 解压后运行，包含编辑器和 `ssti` |
-| Android 10 及以上 | `Spotify-Share2Image_v1.0.0-beta.3_Android-Universal.apk` | 通用 APK，支持粘贴链接及接收 Spotify 分享 |
-| 源码 | `Spotify-Share2Image_v1.0.0-beta.3_Source.zip` | 两端源码、共享核心、测试、构建脚本和许可文件 |
+| Windows 安装版 | [Spotify-Share2Image_v1.0.0-beta.3_Windows-x64-Installer.exe](https://github.com/39Asterisk/Spotify-Share2Image/releases/download/v1.0.0-beta.3/Spotify-Share2Image_v1.0.0-beta.3_Windows-x64-Installer.exe) | 含编辑器和 Java 运行时，可将 `ssti` 添加到用户 PATH |
+| Windows 便携版 | [Spotify-Share2Image_v1.0.0-beta.3_Windows-x64-Portable.zip](https://github.com/39Asterisk/Spotify-Share2Image/releases/download/v1.0.0-beta.3/Spotify-Share2Image_v1.0.0-beta.3_Windows-x64-Portable.zip) | 完整解压后运行，内含 `Share2Image.exe`、`ssti.exe` 和 Java 运行时 |
+| Android 10 及以上 | [Spotify-Share2Image_v1.0.0-beta.3_Android-Universal.apk](https://github.com/39Asterisk/Spotify-Share2Image/releases/download/v1.0.0-beta.3/Spotify-Share2Image_v1.0.0-beta.3_Android-Universal.apk) | 通用 APK，支持粘贴链接及接收 Spotify 分享 |
+| 源码 | [Spotify-Share2Image_v1.0.0-beta.3_Source.zip](https://github.com/39Asterisk/Spotify-Share2Image/releases/download/v1.0.0-beta.3/Spotify-Share2Image_v1.0.0-beta.3_Source.zip) | 原始构建提交 [d396652](https://github.com/39Asterisk/Spotify-Share2Image/commit/d3966527d6b8e2f50dc75133fab98a04b0393c7d6a02d1af5b2a8450699e3dd0) 的源码快照 |
 
-可用发布目录中的 `SHA256SUMS.txt` 核对这四个文件。Windows 程序未做代码签名。此版 Android APK 使用 Release 构建，沿用 v0.1.1 的调试签名。
+下载后可用 [SHA256SUMS.txt](https://github.com/39Asterisk/Spotify-Share2Image/releases/download/v1.0.0-beta.3/SHA256SUMS.txt) 核对以上四个文件。Windows 程序未做代码签名。Android APK 使用 Release 构建，已关闭应用调试，沿用 Beta 2 的调试证书。
+
+如需复现 Beta 3 的构建，请使用上表中的源码包。[标签源码](https://github.com/39Asterisk/Spotify-Share2Image/tree/v1.0.0-beta.3)包含后续的文档修订，程序代码与原始构建一致。
 
 从下一版起，Android 的 Beta 和正式版共用一把专用发布密钥。**从 v1.0.0-beta.3 或更早版本首次升级到新签名版本时，需要卸载重装一次。** 卸载会清除外观设置等应用私有数据，请先保存需要的内容。之后可正常覆盖升级。
 
@@ -55,7 +58,7 @@
 
 ### Windows
 
-1. 安装版运行以 `Windows-x64-Installer.exe` 结尾的文件。如需在任意目录使用 `ssti`，请保留添加到用户 PATH 的选项。便携版请先将 ZIP 完整解压到新目录，再打开 `Share2Image` 文件夹中的 `Share2Image.exe`，保留所有 DLL 和子目录。
+1. 使用安装版时，运行以 `Windows-x64-Installer.exe` 结尾的文件。如需在任意目录使用 `ssti`，请保留添加到用户 PATH 的选项。便携版请先将 ZIP 完整解压到新目录，再打开 `Share2Image` 文件夹中的 `Share2Image.exe`，保留所有 DLL 和子目录。
 2. 在「分享链接」中粘贴完整网址。歌单可在「曲目列表」和「封面卡片」之间切换。选择「带底图」或「仅卡片」并检查预览。
 3. 点击「导出 PNG」并选择文件夹。若文件重名，程序会依次追加 `-2`、`-3`，保留已有图片。
 
@@ -124,6 +127,16 @@ Android Release 构建和签名步骤见[构建与维护指南](docs/implementat
 推送到 `main` 或向它提交 PR 时，[Share2Image CI](https://github.com/39Asterisk/Spotify-Share2Image/actions/workflows/ci.yml) 并行检查 Windows 和 Android。手动选择 **Run workflow** 可以下载 Windows 安装版、便携版和 Android 调试包，保留 7 天。调试包仅供测试，不能覆盖安装已发布的 APK。
 
 维护者首次发布前需[配置 Android 签名环境](docs/implementation.md#配置-android-签名环境)。在 `main` 历史提交上新建 Beta 或正式版标签后，工作流会自动签名、验签并[准备发布草稿](docs/implementation.md#github-actions-发布流程)，由维护者复核后手动发布。正式下载请前往 [Releases](https://github.com/39Asterisk/Spotify-Share2Image/releases)。
+
+## 版本记录
+
+| 发布说明与下载 | 应用版本 | 对应文档 | 原始构建提交 | 主要变化 |
+| --- | --- | --- | --- | --- |
+| [v1.0.0-beta.3](https://github.com/39Asterisk/Spotify-Share2Image/releases/tag/v1.0.0-beta.3) | `1.0.0-beta.3` | [Beta 3 使用说明](https://github.com/39Asterisk/Spotify-Share2Image/blob/v1.0.0-beta.3/README.md) | [d396652](https://github.com/39Asterisk/Spotify-Share2Image/commit/d3966527d6b8e2f50dc75133fab98a04b0393c7d6a02d1af5b2a8450699e3dd0) | 改进预览加载，新增首次启动示例和 Windows 原生标题栏 |
+| [v1.0.0-beta.2](https://github.com/39Asterisk/Spotify-Share2Image/releases/tag/v1.0.0-beta.2) | `0.1.1` | [Beta 2 使用说明](https://github.com/39Asterisk/Spotify-Share2Image/blob/v1.0.0-beta.2/README.md) | [db6f113](https://github.com/39Asterisk/Spotify-Share2Image/commit/db6f113ba898c9b5119b33be0dedf8bcd00572de21a9ff6b44816e375a7a845d) | 新增专辑、公开歌单和 Windows 便携包 |
+| [v1.0.0-beta.1](https://github.com/39Asterisk/Spotify-Share2Image/releases/tag/v1.0.0-beta.1) | `0.1.0` | [Beta 1 使用说明](https://github.com/39Asterisk/Spotify-Share2Image/blob/v1.0.0-beta.1/README.md) | [8f58af4](https://github.com/39Asterisk/Spotify-Share2Image/commit/8f58af4bf8d17af91ea893af9e1a69521c5f2a66e00c8e47647d8b4fc588cd7d) | 首次支持歌曲分享卡和 `ssti` 命令行 |
+
+Beta 1 和 Beta 2 后来统一了标签名，已发布的应用仍显示原版本号。各标签下的下载说明已更新，原始构建提交保留了当时的源码和文档。
 
 ## 引用项目与致谢
 
