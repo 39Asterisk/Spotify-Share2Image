@@ -6,11 +6,12 @@
 
 <p align="center">
   把一条 Spotify 歌曲链接变成一张 PNG 分享卡。<br>
-  <strong>Windows 10 / 11 x64 · Android 10+ · v0.1.0 测试版</strong>
+  <strong>v1.0.0-beta.1 · Windows 10 / 11 x64 · Android 10+</strong>
 </p>
 
 <p align="center">
-  <a href="https://github.com/39Asterisk/Spotify-Share2Image/releases/tag/v0.1.0">下载 v0.1.0 预发布版</a> ·
+  <a href="https://github.com/39Asterisk/Spotify-Share2Image/releases/tag/v1.0.0-beta.1">下载 Beta 1</a> ·
+  <a href="#发布文件">发布文件</a> ·
   <a href="#快速开始">快速开始</a> ·
   <a href="#windows-命令行">命令行</a> ·
   <a href="#从源码构建">从源码构建</a> ·
@@ -30,18 +31,24 @@
 | **带底图**（默认） | 1080 × 1920 | 9∶16 竖图，歌曲卡片居中，支持自动取色和手动选色 |
 | **仅卡片** | 954 × 1296 | 保留封面、歌名、艺人和 Spotify 标志，移除外层留白，圆角外透明 |
 
+## 发布文件
+
+| 平台 | 下载 v1.0.0-beta.1 | 说明 |
+| --- | --- | --- |
+| Windows 安装版 | [Spotify-Share2Image_v1.0.0_Windows-x64-Installer.exe](https://github.com/39Asterisk/Spotify-Share2Image/releases/download/v1.0.0-beta.1/Spotify-Share2Image_v1.0.0_Windows-x64-Installer.exe) | 含编辑器和 Java 运行时，可将 `ssti` 添加到用户 PATH |
+| Android 10 及以上 | [Spotify-Share2Image_v1.0.0_Android-Universal.apk](https://github.com/39Asterisk/Spotify-Share2Image/releases/download/v1.0.0-beta.1/Spotify-Share2Image_v1.0.0_Android-Universal.apk) | 通用 APK，支持粘贴链接及接收 Spotify 分享 |
+
+下载后可用 [SHA256SUMS.txt](https://github.com/39Asterisk/Spotify-Share2Image/releases/download/v1.0.0-beta.1/SHA256SUMS.txt) 核对以上两个文件。Windows 程序未做代码签名。Android APK 使用调试签名。
+
+Beta 1 基于提交 [8f58af4](https://github.com/39Asterisk/Spotify-Share2Image/commit/8f58af4bf8d17af91ea893af9e1a69521c5f2a66e00c8e47647d8b4fc588cd7d) 构建，应用内版本号为 `0.1.0`。为保留下载地址，附件名中的版本写作 `v1.0.0`。本版仅支持歌曲，未发布 Windows 便携包。
+
 ## 快速开始
 
-| 系统 | 下载 v0.1.0 预发布版 | 说明 |
-| --- | --- | --- |
-| Windows 10 / 11 x64 | [Share2Image-Setup.exe](https://github.com/39Asterisk/Spotify-Share2Image/releases/download/v0.1.0/Share2Image-Setup.exe) | 含编辑器、`ssti` 和 Java 运行时，安装包未签名 |
-| Android 10 及以上 | [Share2Image.apk](https://github.com/39Asterisk/Spotify-Share2Image/releases/download/v0.1.0/Share2Image.apk) | 使用调试签名的测试包 |
-
-安装后可以用 Adele 的 [Rolling in the Deep](https://open.spotify.com/track/1c8gk2PeTE04A1pIDH9YMk) 试用。文件校验值和已知限制见[预发布说明](https://github.com/39Asterisk/Spotify-Share2Image/releases/tag/v0.1.0)。
+安装后可以用 Adele 的 [Rolling in the Deep](https://open.spotify.com/track/1c8gk2PeTE04A1pIDH9YMk) 试用。
 
 ### Windows
 
-1. 运行 `Share2Image-Setup.exe`。要使用命令行，请保留添加到用户 PATH 的选项。免安装版可直接运行 `Share2Image.exe`，需保留同目录的 `app` 和 `runtime` 文件夹。
+1. 运行以 `Windows-x64-Installer.exe` 结尾的安装包。要使用命令行，请保留添加到用户 PATH 的选项。
 2. 在「歌曲链接」中粘贴完整网址。预览加载后，选择「带底图」或「仅卡片」。
 3. 点击「导出 PNG」并选择文件夹。若文件重名，程序会依次追加 `-2`、`-3`，保留已有图片。
 
@@ -53,7 +60,7 @@
 ssti https://open.spotify.com/track/1c8gk2PeTE04A1pIDH9YMk
 ```
 
-默认生成 `1c8gk2PeTE04A1pIDH9YMk.song.png`，并在终端输出文件的完整路径。免安装版可在程序目录中用 `.\ssti.exe` 加网址运行。
+默认生成 `1c8gk2PeTE04A1pIDH9YMk.song.png`，并在终端输出文件的完整路径。如果自行构建，可在生成的程序目录中用 `.\ssti.exe` 加网址运行。
 
 - **只导出卡片**。在桌面编辑器右上角打开「设置」，勾选「仅导出卡片」并保存。之后仍使用 `ssti URL`。编辑器中的临时选色和导出范围不会改变命令行偏好。
 - **链接含有分享参数**。直接粘贴到图形界面即可。命令行无引号调用时，删去 `?` 及后面的内容，避免终端把 `&` 当成控制符。
@@ -61,7 +68,7 @@ ssti https://open.spotify.com/track/1c8gk2PeTE04A1pIDH9YMk
 
 ### Android
 
-1. 安装 `Share2Image.apk`，在 Spotify 的歌曲分享菜单中选择 **Share2Image**，也可以直接在「制作」页粘贴链接。
+1. 安装以 `Android-Universal.apk` 结尾的文件，在 Spotify 的歌曲分享菜单中选择 **Share2Image**，也可以直接在「制作」页粘贴链接。
 2. 选择导出范围。带底图时，点「自动取色」试选颜色，确认后应用，取消可恢复原来的选择。
 3. 点「导出 PNG」，选择「保存到相册」或「分享图片」。相册文件保存在 `Pictures/Share2Image`。
 
@@ -83,7 +90,7 @@ Android 12 及以上支持系统动态色。应用可跟随系统或单独切换
 | Android | JDK 17、Android SDK Platform 36、Build-Tools 36.0.0、Platform-Tools | `dist/Share2Image.apk` |
 
 ```powershell
-# Windows 先运行测试并生成免安装版，再编译安装程序
+# Windows 先运行测试并生成应用目录，再编译安装程序
 pwsh -File .\windows\build.ps1
 pwsh -File .\tools\package-windows.ps1
 
@@ -91,7 +98,7 @@ pwsh -File .\tools\package-windows.ps1
 pwsh -File .\tools\android-build.ps1 -Lint
 ```
 
-当前 Windows EXE 未做代码签名。Android APK 使用调试签名，已通过构建和验签，尚未在真机或模拟器上运行。详见[测试记录](docs/test-report.md)、[验收清单](spec/acceptance.json)和[构建与维护指南](docs/implementation.md)。
+发布时，Android APK 已通过构建和验签，尚未在真机或模拟器上运行。详见[测试记录](docs/test-report.md)、[验收清单](spec/acceptance.json)和[构建与维护指南](docs/implementation.md)。
 
 ## 引用项目与致谢
 
