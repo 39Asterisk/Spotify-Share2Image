@@ -4,6 +4,8 @@
 
 <h1 align="center">Spotify-Share2Image</h1>
 
+<p align="center"><strong>简体中文</strong> · <a href="README.en.md">English</a></p>
+
 <p align="center">
   <a href="https://github.com/39Asterisk/Spotify-Share2Image/actions/workflows/ci.yml"><img src="https://github.com/39Asterisk/Spotify-Share2Image/actions/workflows/ci.yml/badge.svg?branch=main" alt="Windows 与 Android 构建状态"></a>
 </p>
@@ -49,7 +51,7 @@ v1.0.2 支持在 Windows 和 Android 上切换简体中文与英语。Windows �
 | --- | --- | --- |
 | Windows 安装版 | [Spotify-Share2Image_v1.0.2-Release_Windows-x64-Installer.exe](https://github.com/39Asterisk/Spotify-Share2Image/releases/download/v1.0.2-release/Spotify-Share2Image_v1.0.2-Release_Windows-x64-Installer.exe) | 含编辑器和 Java 运行时，可将 `ssti` 添加到用户 PATH |
 | Windows 便携版 | [Spotify-Share2Image_v1.0.2-Release_Windows-x64-Portable.zip](https://github.com/39Asterisk/Spotify-Share2Image/releases/download/v1.0.2-release/Spotify-Share2Image_v1.0.2-Release_Windows-x64-Portable.zip) | 完整解压后运行，内含 `Share2Image.exe`、`ssti.exe` 和 Java 运行时 |
-| Android 10 及以上 | [Spotify-Share2Image_v1.0.2-Release_Android-Universal.apk](https://github.com/39Asterisk/Spotify-Share2Image/releases/download/v1.0.2-release/Spotify-Share2Image_v1.0.2-Release_Android-Universal.apk) | 通用 APK，版本码 6，支持粘贴链接及接收 Spotify 分享 |
+| Android 10 及以上 | [Spotify-Share2Image_v1.0.2-Release_Android-Universal.apk](https://github.com/39Asterisk/Spotify-Share2Image/releases/download/v1.0.2-release/Spotify-Share2Image_v1.0.2-Release_Android-Universal.apk) | 通用 APK，版本码 7，支持粘贴链接及接收 Spotify 分享 |
 | 源码 | [Spotify-Share2Image_v1.0.2-Release_Source.zip](https://github.com/39Asterisk/Spotify-Share2Image/releases/download/v1.0.2-release/Spotify-Share2Image_v1.0.2-Release_Source.zip) | 与[正式版标签](https://github.com/39Asterisk/Spotify-Share2Image/tree/v1.0.2-release)对应的源码快照 |
 
 下载后可用 [SHA256SUMS.txt](https://github.com/39Asterisk/Spotify-Share2Image/releases/download/v1.0.2-release/SHA256SUMS.txt) 核对以上四个文件。Windows 程序未做代码签名。
@@ -58,7 +60,7 @@ v1.0.2 支持在 Windows 和 Android 上切换简体中文与英语。Windows �
 
 在「设置 → 语言」中选择简体中文或 English。Android 选中即生效，Windows 点击「保存」后生效。两端会分别记住选择。切换语言时保留当前链接、版式和选色。歌单署名随语言切换，曲名和作者名保留原文。
 
-**English** · Open **设置 → 语言** and choose **English**. On Windows, click **Save**. On Android, the change takes effect immediately. Paste a Spotify track, album or playlist link. On Windows, choose **Save as PNG** or **Copy to clipboard**. On Android, tap **Export PNG** to save or share the image.
+**English** · [Read the English guide](README.en.md). To switch the app to English, open **设置 → 语言** and choose **English**. On Windows, click **Save**.
 
 Windows 和 Android 均支持在「设置 → 网络」中配置 HTTP 代理。
 
