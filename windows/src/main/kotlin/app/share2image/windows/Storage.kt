@@ -1,5 +1,6 @@
 package app.share2image.windows
 
+import app.share2image.core.UiLanguage
 import app.share2image.core.FIRST_LAUNCH_LINK
 import app.share2image.core.HttpProxy
 import app.share2image.core.SpotifyLink
@@ -77,7 +78,7 @@ class CliSettings(path: Path = appDataDirectory().resolve("settings.properties")
     }
 
     /** 旧版配置未指定 HTTP 代理时沿用系统设置。 */
-    internal data class Values(val cardOnly: Boolean, val proxy: HttpProxy)
+    internal data class Values(val cardOnly: Boolean, val proxy: HttpProxy, val language: UiLanguage = UiLanguage.CHINESE)
 
     /** 读取命令行的导出范围。 */
     fun cardOnly(): Boolean = read().cardOnly
@@ -106,16 +107,16 @@ class CliSettings(path: Path = appDataDirectory().resolve("settings.properties")
         } catch (e: IllegalArgumentException) {
             throw IOException("HTTP 代理设置无效，请在设置中重新保存。", e)
         }
-        return Values(cardOnly, proxy)
+        return Values(cardOnly, proxy, UiLanguage.from(values.getProperty("ui.language")))
     }
 
     /** 先写同目录临时文件，再一次性替换设置。并发运行的 ssti 可以读到完整的新设置或旧设置。 */
-    fun save(cardOnly: Boolean, address: String = "") {
+    internal fun save(cardOnly: Boolean, address: String = "", language: UiLanguage = UiLanguage.CHINESE) {
         val proxy = HttpProxy.parse(address)
         checkLocation()
         Files.createDirectories(path.parent)
         val network = if (proxy.route == null) "" else "http.proxy=${proxy.address}\n"
-        publish(path.parent, "cli.cardOnly=$cardOnly\n$network".toByteArray()) { part ->
+        publish(path.parent, "cli.cardOnly=$cardOnly\nui.language=${language.tag}\n$network".toByteArray()) { part ->
             try {
                 Files.move(part, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
             } catch (e: AtomicMoveNotSupportedException) {

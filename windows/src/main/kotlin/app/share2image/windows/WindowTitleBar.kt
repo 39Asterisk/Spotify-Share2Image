@@ -89,8 +89,7 @@ internal class WindowTitleBar(private val frame: ComposeWindow, openSettings: ()
         gear.font = Font("Segoe Fluent Icons", Font.PLAIN, 16).let {
             if (it.canDisplay('\uE713')) it else Font("Segoe MDL2 Assets", Font.PLAIN, 16)
         }
-        gear.toolTipText = "设置"
-        gear.accessibleContext.accessibleName = "设置"
+        setSettingsLabel("设置")
         gear.isRolloverEnabled = true
         gear.addActionListener { openSettings() }
         add(gear)
@@ -145,6 +144,12 @@ internal class WindowTitleBar(private val frame: ComposeWindow, openSettings: ()
             /** 失去焦点时弱化图标。 */
             override fun windowDeactivated(e: WindowEvent) = repaint()
         })
+    }
+
+    /** 同步更新设置按钮的悬停提示和读屏名称。 */
+    fun setSettingsLabel(label: String) {
+        gear.toolTipText = label
+        gear.accessibleContext.accessibleName = label
     }
 
     /** 与 Compose 编辑器使用同一深浅模式，同时更新系统标题栏的按钮主题。 */

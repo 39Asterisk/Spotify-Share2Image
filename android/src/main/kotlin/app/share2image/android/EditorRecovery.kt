@@ -3,6 +3,7 @@ package app.share2image.android
 import app.share2image.core.CardLayout
 import app.share2image.core.FIRST_LAUNCH_LINK
 import app.share2image.core.SpotifyLink
+import app.share2image.core.UiLanguage
 
 /** 仅为尚未更新过的新安装提供完整示例链接，未知的安装时间不触发自动加载。 */
 internal fun firstInstallLink(firstInstallTime: Long, lastUpdateTime: Long): String? =
@@ -32,15 +33,19 @@ internal data class ShareSnapshot(
     val fromShare: Long,
     val layout: CardLayout,
     val frame: Frame,
-    val background: Int?
+    val background: Int?,
+    val playlistLanguage: UiLanguage?
 )
 
 /** 同一链接再次从外部分享也会开启新会话。仅卡片忽略暂存底色，整图则需先取得底色。 */
 internal fun snapshotForShare(
-    link: SpotifyLink?, generation: Long, fromShare: Long, layout: CardLayout, frame: Frame, color: Int?
+    link: SpotifyLink?, generation: Long, fromShare: Long, layout: CardLayout, frame: Frame, color: Int?,
+    language: UiLanguage = UiLanguage.CHINESE
 ): ShareSnapshot? {
     if (link == null || (!frame.cardOnly && color == null)) return null
-    return ShareSnapshot(link.url, generation, fromShare, layout, frame, if (frame.cardOnly) null else color)
+    // 只有歌单的署名跟随界面语言变化，歌曲和专辑无需丢弃已排队的分享。
+    return ShareSnapshot(link.url, generation, fromShare, layout, frame, if (frame.cardOnly) null else color,
+        language.takeIf { link is SpotifyLink.Playlist })
 }
 
 /** 预览要依次取得封面、分析底色、绘图。仅卡片直接跳过取色。 */

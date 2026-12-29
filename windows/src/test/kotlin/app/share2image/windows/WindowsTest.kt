@@ -8,6 +8,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asSkiaBitmap
 import androidx.compose.ui.renderComposeScene
 import androidx.compose.ui.unit.dp
+import app.share2image.core.UiLanguage
+import androidx.compose.runtime.CompositionLocalProvider
 import app.share2image.core.CardLayout
 import app.share2image.core.Geometry
 import app.share2image.core.PlaylistTrack
@@ -19,6 +21,8 @@ import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.awt.datatransfer.Clipboard
+import java.awt.datatransfer.DataFlavor
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -340,6 +344,33 @@ class WindowsTest {
         assertThrows(IllegalStateException::class.java) { art.render(0, CardLayout.COVER) }
     }
 
+    /** 在独立剪贴板中验证失败重试、透明圆角和图像生命周期。 */
+    @Test fun clipboardExportsCurrentCardAndAllowsRetry() = runBlocking {
+        val editor = Editor(this, ::sample)
+        val clipboard = Clipboard("test")
+        editor.copyImage { fail("没有预览时不应复制") }
+        editor.setRange(true)
+        editor.edit(album.url)
+        editor.awaitPreview()
+        editor.copyImage { error("busy") }
+        editor.awaitPreview()
+        assertTrue(editor.message.contains("剪贴板"))
+        assertFalse(editor.copied)
+        editor.copyImage { clipboard.setContents(it, null) }
+        assertTrue(editor.copying)
+        editor.copyImage { fail("不能重复导出") }
+        editor.awaitPreview()
+        assertTrue(editor.copied)
+        assertTrue(editor.message.isEmpty())
+        editor.edit("")
+        assertFalse(editor.copied)
+        val image = clipboard.getData(DataFlavor.imageFlavor) as BufferedImage
+        assertEquals(954, image.width)
+        assertEquals(1296, image.height)
+        assertEquals(0, image.getRGB(0, 0) ushr 24)
+        assertEquals(255, image.getRGB(477, 648) ushr 24)
+    }
+
     /** 保存请求排队后立即更换资源，仍应写入点击时的预览，且不能给新资源显示旧文件路径。 */
     @Test fun saveEncodesOnlyTheSelectedPreview() = runBlocking {
         val editor = Editor(this, ::sample)
@@ -381,6 +412,21 @@ class WindowsTest {
         assertEquals(1920, loading.image?.height)
     }
 
+    /** 验证语言与代理、导出范围共同保存以及未知语言回退。 */
+    @Test fun languageSettingsRoundTrip() {
+        assertEquals(UiLanguage.CHINESE, settings.read().language)
+        settings.save(true, "localhost:8080", UiLanguage.ENGLISH)
+        val saved = CliSettings(settingsPath).read()
+        assertEquals(UiLanguage.ENGLISH, saved.language)
+        assertTrue(saved.cardOnly)
+        assertEquals("http://localhost:8080", saved.proxy.address)
+        assertEquals("Copy to clipboard", saved.language["导出至剪贴板"])
+        assertEquals("Playlist by 阿明", saved.language.subtitle(playlist, "阿明 创建的歌单"))
+        assertEquals("中文", saved.language.subtitle(album, "中文"))
+        Files.writeString(settingsPath, "cli.cardOnly=false\nui.language=unknown\n")
+        assertEquals(UiLanguage.CHINESE, settings.read().language)
+    }
+
     /** 版式与范围独立，同一歌单只读取一次。改成同编号的专辑或歌曲也要清除旧图并重新加载。 */
     @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
     @Test fun editorKeepsLayoutAndPaletteForSameResource() = runBlocking {
@@ -396,6 +442,18 @@ class WindowsTest {
         }.use { scene ->
             scene.encodeToData()!!.use { Files.write(path.resolve("editor-playlist.png"), it.bytes) }
         }
+        editor.changeLanguage(UiLanguage.ENGLISH)
+        editor.awaitPreview()
+        renderComposeScene(710, 680) {
+            CompositionLocalProvider(LocalLanguage provides UiLanguage.ENGLISH) {
+                MaterialTheme(colorScheme = desktopScheme(false)) { Workspace(editor, null) }
+            }
+        }.use { scene ->
+            scene.encodeToData()!!.use { Files.write(path.resolve("editor-en.png"), it.bytes) }
+        }
+        editor.changeLanguage(UiLanguage.CHINESE)
+        editor.awaitPreview()
+        assertEquals(1, requests)
         editor.choose(1)
         editor.awaitPreview()
         val palette = editor.palette

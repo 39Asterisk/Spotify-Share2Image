@@ -110,10 +110,10 @@ class MainActivity : ComponentActivity() {
             type = ImageOutput.MIME
             putExtra(Intent.EXTRA_STREAM, event.uri)
             putExtra(Intent.EXTRA_TEXT, event.snapshot.url)
-            clipData = ClipData.newUri(contentResolver, "Spotify 分享图", event.uri)
+            clipData = ClipData.newUri(contentResolver, editor.language["Spotify 分享图"], event.uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        launchExternal(Intent.createChooser(send, "分享图片"))
+        launchExternal(Intent.createChooser(send, editor.language["分享图片"]))
     }
 
     /** 统一处理设备上没有目标应用、系统策略禁止跳转两种常见情况。 */
@@ -129,6 +129,6 @@ class MainActivity : ComponentActivity() {
 
     /** 短暂显示导出结果，不让提示框阻塞用户继续编辑。 */
     private fun notifyUser(message: String) {
-        Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, editor.language.message(message), Toast.LENGTH_SHORT).show()
     }
 }

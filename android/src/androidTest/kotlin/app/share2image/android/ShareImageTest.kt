@@ -1,5 +1,6 @@
 package app.share2image.android
 
+import app.share2image.core.UiLanguage
 import android.app.Activity
 import android.app.Application
 import android.app.Instrumentation
@@ -112,6 +113,16 @@ class ShareImageTest : Instrumentation() {
         editor.changeLink(SpotifyLink.Track(track.id).url)
         editor.awaitWork()
         check(editor.state.fetchError != null && downloads.get() == 1)
+        val previous = editor.language
+        val beforeLanguageChange = editor.state
+        try {
+            val next = UiLanguage.entries.first { it != previous }
+            editor.changeLanguage(next)
+            check(EditorModel(app).language == next)
+            check(editor.state == beforeLanguageChange.copy(language = next))
+        } finally {
+            editor.changeLanguage(previous)
+        }
         editor.retry(editor.state.generation)
         editor.awaitWork()
         val song = checkNotNull(editor.state.item)
@@ -265,6 +276,15 @@ class ShareImageTest : Instrumentation() {
             editor.applyColor(editor.state.generation, 1)
             val selected = checkNotNull(editor.state.shareSnapshot)
             check(automatic != selected)
+            val originalLanguage = editor.language
+            try {
+                editor.changeLanguage(UiLanguage.entries.first { it != originalLanguage })
+                check(editor.state.shareSnapshot != selected)
+                check(editor.state.item === loaded && editor.state.appliedIndex == 1)
+            } finally {
+                editor.changeLanguage(originalLanguage)
+            }
+            check(editor.state.shareSnapshot == selected)
             editor.changeLayout(CardLayout.COVER)
             check(editor.state.shareSnapshot != selected)
             editor.changeFrame(Frame.CARD)
@@ -307,6 +327,19 @@ class ShareImageTest : Instrumentation() {
                 val image = Artwork.render(targetContext.resources, request)
                 try {
                     checkPixels(image, request)
+                    val english = request.copy(language = UiLanguage.ENGLISH)
+                    val translated = Artwork.render(targetContext.resources, english)
+                    try {
+                        checkPixels(translated, english)
+                        if (source.link is SpotifyLink.Playlist) {
+                            check(english.subtitle == "Playlist by 测试用户")
+                            check(!image.sameAs(translated))
+                        } else {
+                            check(image.sameAs(translated))
+                        }
+                    } finally {
+                        translated.recycle()
+                    }
                     if (frame == Frame.FULL) checkSharing(root, image, request) else checkGallery(root, image, request)
                 } finally {
                     image.recycle()

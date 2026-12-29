@@ -2,9 +2,9 @@
 [Setup]
 AppId={{98C075AE-B15F-4772-9B16-1C848CC7B762}
 AppName=Share2Image
-AppVersion=1.0.1-Release
-VersionInfoVersion=1.0.1.0
-VersionInfoProductVersion=1.0.1.0
+AppVersion=1.0.2-Release
+VersionInfoVersion=1.0.2.0
+VersionInfoProductVersion=1.0.2.0
 VersionInfoTextVersion={#SetupSetting("AppVersion")}
 VersionInfoProductTextVersion={#SetupSetting("AppVersion")}
 DefaultDirName={localappdata}\Programs\Share2Image

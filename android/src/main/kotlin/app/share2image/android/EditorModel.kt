@@ -1,5 +1,6 @@
 package app.share2image.android
 
+import app.share2image.core.UiLanguage
 import android.app.Application
 import android.graphics.Bitmap
 import android.net.Uri
@@ -42,6 +43,7 @@ internal data class EditorState(
     val resource: SpotifyLink? = null,
     val item: DecodedItem? = null,
     val appearance: Appearance = Appearance.SYSTEM,
+    val language: UiLanguage = UiLanguage.CHINESE,
     val frame: Frame = Frame.FULL,
     val preferredLayout: CardLayout? = null,
     val palette: List<Int> = emptyList(),
@@ -65,7 +67,7 @@ internal data class EditorState(
 
     /** 使用已确认的底色计算快照。只有资源和成图所需的底色都就绪后才允许导出。 */
     val shareSnapshot: ShareSnapshot?
-        get() = snapshotForShare(item?.link, generation, fromShare, layout, frame, palette.getOrNull(appliedIndex))
+        get() = snapshotForShare(item?.link, generation, fromShare, layout, frame, palette.getOrNull(appliedIndex), language)
 }
 
 /** 一次性事件从后台交给当前可见的 Activity，屏幕旋转不应重复弹出分享菜单。 */
@@ -86,6 +88,7 @@ internal class EditorModel @JvmOverloads constructor(
     private companion object {
         const val KEY_PROXY = "http.proxy"
         const val KEY_APPEARANCE = "mode"
+        const val KEY_LANGUAGE = "ui.language"
         const val KEY_LINK = "editor.link"
         const val KEY_CARD = "editor.cardOnly"
         const val KEY_LAYOUT = "editor.playlistLayout"
@@ -94,6 +97,14 @@ internal class EditorModel @JvmOverloads constructor(
     }
 
     private val preferences = app.getSharedPreferences("appearance", Application.MODE_PRIVATE)
+    val language get() = state.language
+
+    /** 立即保存语言偏好，保留当前编辑状态。 */
+    fun changeLanguage(value: UiLanguage) {
+        preferences.edit { putString(KEY_LANGUAGE, value.tag) }
+        state = state.copy(language = value)
+    }
+
     var proxyAddress by mutableStateOf(preferences.all[KEY_PROXY] as? String ?: "")
         private set
 
@@ -108,7 +119,10 @@ internal class EditorModel @JvmOverloads constructor(
     val events = eventQueue.receiveAsFlow()
 
     // getString 遇到旧版本存入的非字符串会抛异常。先取原始值，由恢复规则检查类型。
-    var state by mutableStateOf(EditorState(appearance = appearanceFor(preferences.all[KEY_APPEARANCE])))
+    var state by mutableStateOf(EditorState(
+        appearance = appearanceFor(preferences.all[KEY_APPEARANCE]),
+        language = UiLanguage.from(preferences.all[KEY_LANGUAGE] as? String)
+    ))
         private set
 
     private var queryJob: Job? = null
@@ -207,7 +221,7 @@ internal class EditorModel @JvmOverloads constructor(
         val generation = state.generation + 1
         state = EditorState(
             link = text, resource = resource, inputError = error, generation = generation,
-            frame = state.frame, appearance = state.appearance, fromShare = state.fromShare,
+            frame = state.frame, appearance = state.appearance, language = state.language, fromShare = state.fromShare,
             preferredLayout = state.preferredLayout.takeIf { state.resource?.url == resource?.url },
             confirmedColor = state.confirmedColor?.forResource(resource),
             fetching = resource != null, exporting = state.exporting
@@ -316,6 +330,7 @@ internal class EditorModel @JvmOverloads constructor(
         if (current.exporting || current.item !== request.item || request.frame != current.frame ||
             request.layout != current.layout) return
         val snapshot = current.shareSnapshot ?: return
+        if (snapshot.playlistLanguage != null && request.language != snapshot.playlistLanguage) return
         if (request.background != snapshot.background || image.width != request.width || image.height != request.height) return
         state = state.copy(exporting = true)
         viewModelScope.launch {

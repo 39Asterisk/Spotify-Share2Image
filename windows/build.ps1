@@ -49,7 +49,7 @@ try {
     )
     # jpackage 的 Windows 启动器只接受数字版本，设置页保留 ProjectInfo 中的完整标签。
     Invoke-CheckedBuild "$Jdk/bin/jpackage.exe" @(
-        '--type', 'app-image', '--name', 'Share2Image', '--app-version', '1.0.1',
+        '--type', 'app-image', '--name', 'Share2Image', '--app-version', '1.0.2',
         '--dest', $run, '--input', "$build/app/input", '--main-jar', 'Share2Image.jar',
         '--main-class', 'app.share2image.windows.DesktopKt', '--runtime-image', "$run/runtime",
         '--icon', "$PSScriptRoot/packaging/Share2Image.ico",

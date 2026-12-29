@@ -1,5 +1,6 @@
 package app.share2image.windows
 
+import app.share2image.core.UiLanguage
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -15,6 +16,8 @@ import androidx.compose.ui.graphics.asComposeImageBitmap
 import androidx.compose.ui.graphics.asSkiaBitmap
 import androidx.compose.ui.awt.ComposeWindow
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -30,8 +33,11 @@ import javax.swing.SwingUtilities
 import javax.swing.WindowConstants
 import javax.swing.UIManager
 
+internal val LocalLanguage = staticCompositionLocalOf { UiLanguage.CHINESE }
+
 /** Windows 图形入口。文件夹选择器沿用系统样式，编辑区和预览区由 Compose Desktop 绘制。 */
 fun main() {
+    val initialLanguage = runCatching { CliSettings().read().language }.getOrDefault(UiLanguage.CHINESE)
     SwingUtilities.invokeLater {
         runCatching { UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName()) }
         val frame = ComposeWindow()
@@ -48,13 +54,23 @@ fun main() {
         frame.jMenuBar = caption
         frame.setContent {
             val dark = isSystemInDarkTheme()
-            SideEffect { caption.useDarkTheme(dark) }
+            var language by remember { mutableStateOf(initialLanguage) }
+            val settingsLabel = language["设置"]
+            SideEffect {
+                caption.useDarkTheme(dark)
+                caption.setSettingsLabel(settingsLabel)
+            }
             val scope = rememberCoroutineScope()
-            val editor = remember { Editor(scope) }
+            val editor = remember { Editor(scope).apply { changeLanguage(initialLanguage) } }
             if (ready) LaunchedEffect(editor) { takeFirstDesktopLink()?.let(editor::edit) }
             MaterialTheme(colorScheme = desktopScheme(dark)) {
-                Workspace(editor, frame)
-                if (settings) SettingsDialog { settings = false }
+                CompositionLocalProvider(LocalLanguage provides language) {
+                    Workspace(editor, frame)
+                    if (settings) SettingsDialog(onLanguageSaved = {
+                        language = it
+                        editor.changeLanguage(it)
+                    }) { settings = false }
+                }
             }
         }
         frame.addNotify()
@@ -91,14 +107,15 @@ internal fun desktopScheme(dark: Boolean): ColorScheme = if (dark) {
 /** 宽窗口使用原型的左右布局。窄窗口改成可滚动的单列，所有操作仍然可达。 */
 @Composable
 internal fun Workspace(editor: Editor, owner: AwtWindow?) {
+    val lang = LocalLanguage.current
     var lastFolder by remember { mutableStateOf<Path?>(null) }
     val save: () -> Unit = {
         val chooser = JFileChooser(lastFolder?.toFile()).apply {
-            dialogTitle = "选择 PNG 输出文件夹"
+            dialogTitle = lang["选择 PNG 输出文件夹"]
             fileSelectionMode = JFileChooser.DIRECTORIES_ONLY
             isAcceptAllFileFilterUsed = false
         }
-        if (chooser.showDialog(owner, "保存到这里") == JFileChooser.APPROVE_OPTION) {
+        if (chooser.showDialog(owner, lang["保存到这里"]) == JFileChooser.APPROVE_OPTION) {
             val chosen = chooser.selectedFile.toPath()
             lastFolder = chosen
             editor.save(chosen)
@@ -129,11 +146,12 @@ internal fun Workspace(editor: Editor, owner: AwtWindow?) {
 
 /** 同一行的两个选项等宽显示。选中项由编辑器状态决定，不能使用的版式禁用点击。 */
 @Composable
-private fun RowScope.ChoiceButton(label: String, active: Boolean, enabled: Boolean = true, onSelect: () -> Unit) {
+internal fun RowScope.ChoiceButton(label: String, active: Boolean, enabled: Boolean = true, onSelect: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     OutlinedButton(
         onClick = onSelect, enabled = enabled,
-        modifier = Modifier.weight(1f), shape = RoundedCornerShape(10.dp),
+        modifier = Modifier.weight(1f).semantics { selected = active }, shape = RoundedCornerShape(10.dp),
+        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
         border = BorderStroke(1.dp, if (active) colors.primary else colors.outlineVariant),
         colors = ButtonDefaults.outlinedButtonColors(
             containerColor = if (active) colors.primaryContainer else colors.surface,
@@ -145,22 +163,23 @@ private fun RowScope.ChoiceButton(label: String, active: Boolean, enabled: Boole
 /** 链接、版式、范围与选色均直接反映当前状态。仅就绪时允许导出。 */
 @Composable
 private fun Tools(editor: Editor, modifier: Modifier, save: () -> Unit) {
+    val lang = LocalLanguage.current
     val colors = MaterialTheme.colorScheme
     val playlist = editor.resource is SpotifyLink.Playlist
     val groupGap = if (playlist) 14.dp else 22.dp
     Column(modifier.padding(horizontal = 24.dp, vertical = groupGap)) {
         ResourceSummary(editor)
         Spacer(Modifier.height(groupGap))
-        Heading("分享链接")
+        Heading(lang["分享链接"])
         Spacer(Modifier.height(8.dp))
         OutlinedTextField(
             value = editor.link, onValueChange = editor::edit,
             modifier = Modifier.fillMaxWidth(), singleLine = true,
-            placeholder = { Text("粘贴 Spotify 歌曲、专辑或歌单链接", fontSize = 13.sp) },
+            placeholder = { Text(lang["粘贴 Spotify 歌曲、专辑或歌单链接"], fontSize = 13.sp) },
             shape = RoundedCornerShape(10.dp), textStyle = MaterialTheme.typography.bodyMedium,
             trailingIcon = {
                 if (editor.link.isNotEmpty()) {
-                    TextButton(onClick = { editor.edit("") }) { Text("清空", fontSize = 12.sp) }
+                    TextButton(onClick = { editor.edit("") }) { Text(lang["清空"], fontSize = 12.sp) }
                 }
             },
             colors = OutlinedTextFieldDefaults.colors(
@@ -170,47 +189,61 @@ private fun Tools(editor: Editor, modifier: Modifier, save: () -> Unit) {
         )
         if (editor.working) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (editor.message.isNotBlank()) {
-            Text(editor.message, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall,
+            Text(lang.message(editor.message), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall,
                 color = colors.error)
-            if (editor.canRetry) TextButton(onClick = editor::refresh) { Text("重试") }
+            if (editor.canRetry) TextButton(onClick = editor::refresh) { Text(lang["重试"]) }
         }
         if (playlist) {
             Spacer(Modifier.height(groupGap))
-            Heading("导出版式")
+            Heading(lang["导出版式"])
             val unavailable = editor.item?.listUnavailable == true
             Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                ChoiceButton(CardLayout.LIST.label, editor.layout == CardLayout.LIST, enabled = !unavailable) {
+                ChoiceButton(lang[CardLayout.LIST.label], editor.layout == CardLayout.LIST, enabled = !unavailable) {
                     editor.changeLayout(CardLayout.LIST)
                 }
-                ChoiceButton(CardLayout.COVER.label, editor.layout == CardLayout.COVER) {
+                ChoiceButton(lang[CardLayout.COVER.label], editor.layout == CardLayout.COVER) {
                     editor.changeLayout(CardLayout.COVER)
                 }
             }
-            if (unavailable) Caption("未能获取歌单曲目，已切换为封面卡片。")
+            if (unavailable) Caption(lang["未能获取歌单曲目，已切换为封面卡片。"])
         }
         Spacer(Modifier.height(groupGap))
-        Heading("导出范围")
+        Heading(lang["导出范围"])
         Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            ChoiceButton("带底图", !editor.cardOnly) { editor.setRange(false) }
-            ChoiceButton("仅卡片", editor.cardOnly) { editor.setRange(true) }
+            ChoiceButton(lang["带底图"], !editor.cardOnly) { editor.setRange(false) }
+            ChoiceButton(lang["仅卡片"], editor.cardOnly) { editor.setRange(true) }
         }
         Spacer(Modifier.height(groupGap))
         if (editor.cardOnly) {
-            Caption("保留内卡和圆角，移除四周底图。")
+            Caption(lang["保留内卡和圆角，移除四周底图。"])
         } else {
             PalettePicker(editor)
         }
         Spacer(Modifier.height(groupGap))
-        Button(
-            onClick = save, enabled = editor.image != null && !editor.saving,
-            modifier = Modifier.fillMaxWidth().height(46.dp), shape = RoundedCornerShape(10.dp)
-        ) { Text(if (editor.saving) "正在保存…" else "导出 PNG") }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            val enabled = editor.image != null && !editor.saving
+            val button = Modifier.weight(1f).height(46.dp)
+            val shape = RoundedCornerShape(10.dp)
+            val padding = PaddingValues(horizontal = 8.dp)
+            Button(onClick = save, enabled = enabled, modifier = button, shape = shape,
+                contentPadding = padding) {
+                Text(if (editor.saving && !editor.copying) lang["正在保存…"] else lang["另存为PNG"])
+            }
+            Button(onClick = { editor.copyImage() }, enabled = enabled, modifier = button, shape = shape,
+                contentPadding = padding) {
+                Text(if (editor.copying) lang["正在复制…"] else lang["导出至剪贴板"])
+            }
+        }
         Spacer(Modifier.height(8.dp))
-        Caption("请仅导出你有权使用的内容")
-        editor.output?.let { path ->
-            Text("已保存 ${path.fileName}", Modifier.padding(top = 10.dp),
+        Caption(lang["请仅导出你有权使用的内容"])
+        if (editor.copied) {
+            Text(lang["图片已复制到剪贴板"], Modifier.padding(top = 10.dp),
                 color = colors.primary, style = MaterialTheme.typography.bodySmall)
-            TextButton(onClick = { editor.open(true) }) { Text("打开输出目录") }
+        }
+        editor.output?.let { path ->
+            Text(if (lang == UiLanguage.ENGLISH) "Saved ${path.fileName}" else "已保存 ${path.fileName}", Modifier.padding(top = 10.dp),
+                color = colors.primary, style = MaterialTheme.typography.bodySmall)
+            TextButton(onClick = { editor.open(true) }) { Text(lang["打开输出目录"]) }
         }
     }
 }
@@ -228,18 +261,24 @@ private fun ImageBitmap.forDisplay(): ImageBitmap {
 /** 三类资源共用同一个预览摘要。只在界面上省略长文字，成图由各版式自行排版。 */
 @Composable
 private fun ResourceSummary(editor: Editor) {
+    val lang = LocalLanguage.current
     Row(verticalAlignment = Alignment.CenterVertically) {
         val cover = editor.cover
         Box(Modifier.size(60.dp).clip(RoundedCornerShape(9.dp))
             .background(MaterialTheme.colorScheme.surfaceContainer), contentAlignment = Alignment.Center) {
-            if (cover != null) Image(cover.forDisplay(), "分享封面", Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+            if (cover != null) Image(cover.forDisplay(), lang["分享封面"], Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
             else Text("♫", fontSize = 28.sp, color = MaterialTheme.colorScheme.primary)
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text(editor.item?.title ?: if (editor.working) "正在获取${editor.resource?.label}…" else "还未选择分享内容",
+            val placeholder = when {
+                !editor.working -> lang["还未选择分享内容"]
+                lang == UiLanguage.ENGLISH -> "Loading…"
+                else -> "正在获取${editor.resource?.label}…"
+            }
+            Text(editor.item?.title ?: placeholder,
                 fontSize = 19.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(editor.item?.subtitle ?: "粘贴链接以自动识别", fontSize = 13.sp, maxLines = 2,
+            Text(editor.item?.let { lang.subtitle(it.link, it.subtitle) } ?: lang["粘贴链接以自动识别"], fontSize = 13.sp, maxLines = 2,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, overflow = TextOverflow.Ellipsis)
         }
         if (editor.item != null) TextButton(onClick = { editor.open(false) }) { Text("Spotify ↗") }
@@ -261,6 +300,7 @@ internal fun Caption(text: String) {
 /** 框外的点阵只用于预览透明区域，保存文件时不参与任何绘制。 */
 @Composable
 private fun Artboard(editor: Editor, modifier: Modifier) {
+    val lang = LocalLanguage.current
     val colors = MaterialTheme.colorScheme
     val image = editor.image
     Box(modifier.background(colors.surfaceContainer)) {
@@ -274,20 +314,25 @@ private fun Artboard(editor: Editor, modifier: Modifier) {
         }
         Column(Modifier.fillMaxSize().padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Caption("${editor.resource?.label.orEmpty()}分享卡")
+                val type = editor.resource?.label.orEmpty()
+                Caption(when {
+                    lang == UiLanguage.CHINESE -> "${type}分享卡"
+                    type.isEmpty() -> "Preview"
+                    else -> "${lang[type]} card"
+                })
                 val w = editor.layout.width(editor.cardOnly)
                 val h = editor.layout.height(editor.cardOnly)
                 Caption("PNG · $w × $h")
             }
             Box(Modifier.weight(1f).fillMaxWidth().padding(vertical = 18.dp), contentAlignment = Alignment.Center) {
-                if (image != null) Image(image.forDisplay(), "预览", Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                if (image != null) Image(image.forDisplay(), lang["预览"], Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
                 else if (editor.working) CircularProgressIndicator()
-                else Caption(if (editor.link.isBlank()) "粘贴分享链接后在这里预览" else "等待有效的分享信息")
+                else Caption(if (editor.link.isBlank()) lang["粘贴分享链接后在这里预览"] else lang["等待有效的分享信息"])
             }
             Caption(when {
-                editor.cardOnly -> "仅卡片 · 透明圆角"
-                editor.layout == CardLayout.LIST -> "带底图 · 1:1"
-                else -> "带底图 · 9:16"
+                editor.cardOnly -> lang["仅卡片 · 透明圆角"]
+                editor.layout == CardLayout.LIST -> lang["带底图 · 1:1"]
+                else -> lang["带底图 · 9:16"]
             })
         }
     }

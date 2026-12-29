@@ -7,6 +7,8 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asComposeImageBitmap
 import androidx.compose.ui.graphics.asSkiaBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.graphics.toAwtImage
+import app.share2image.core.UiLanguage
 import app.share2image.core.CardLayout
 import app.share2image.core.ShareItem
 import app.share2image.core.Spotify
@@ -16,6 +18,10 @@ import kotlinx.coroutines.*
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.Image
 import java.awt.Desktop
+import java.awt.Toolkit
+import java.awt.datatransfer.DataFlavor
+import java.awt.datatransfer.Transferable
+import java.awt.datatransfer.UnsupportedFlavorException
 import java.net.URI
 import java.nio.file.Path
 
@@ -48,7 +54,11 @@ class Editor(
         private set
     var working by mutableStateOf(false)
         private set
-    var saving by mutableStateOf(false)
+    private enum class Destination { FILE, CLIPBOARD }
+    private var destination by mutableStateOf<Destination?>(null)
+    val saving get() = destination != null
+    val copying get() = destination == Destination.CLIPBOARD
+    var copied by mutableStateOf(false)
         private set
     var output by mutableStateOf<Path?>(null)
         private set
@@ -58,6 +68,15 @@ class Editor(
     private val loader = Dispatchers.IO.limitedParallelism(2)
     private val renderer = Dispatchers.Default.limitedParallelism(1)
 
+    private var language = UiLanguage.CHINESE
+
+    /** 仅歌单有随语言变化的署名，重绘时复用已下载的封面和曲目。 */
+    internal fun changeLanguage(value: UiLanguage) {
+        if (value == language) return
+        language = value
+        if (art != null && resource is SpotifyLink.Playlist) refresh()
+    }
+
     val item get() = art?.item
     val canRetry get() = resource != null && !working && image == null
 
@@ -65,6 +84,7 @@ class Editor(
     private fun clearPreview() {
         image?.asSkiaBitmap()?.close()
         image = null
+        copied = false
         output = null
     }
 
@@ -149,8 +169,9 @@ class Editor(
                 }
                 val index = if (cardOnly) null else selected
                 val requestedLayout = layout
+                val requestedLanguage = language
                 val rendered = withContext(renderer) {
-                    current.render(index, requestedLayout).also { pendingImage = it }
+                    current.render(index, requestedLayout, requestedLanguage).also { pendingImage = it }
                 }
                 image = rendered.asComposeImageBitmap()
                 pendingImage = null
@@ -167,26 +188,53 @@ class Editor(
         }
     }
 
-    /** 保存时只对当前预览的不可变像素编码。切换链接或版式后不显示旧文件提示。 */
+    /** 把当前预览保存到所选文件夹。 */
     fun save(folder: Path) {
-        if (saving) return
         val key = resource ?: return
+        export(Destination.FILE, { savePng(folder, key, it.pngBytes()) }) { output = it }
+    }
+
+    /** 交给剪贴板独立的图像副本，切换预览后仍可粘贴。 */
+    internal fun copyImage(write: (Transferable) -> Unit = {
+        Toolkit.getDefaultToolkit().systemClipboard.setContents(it, null)
+    }) {
+        export(Destination.CLIPBOARD, { pixels ->
+            val picture = pixels.asComposeImageBitmap().toAwtImage()
+            write(object : Transferable {
+                /** 向接收程序声明可粘贴的图片格式。 */
+                override fun getTransferDataFlavors() = arrayOf(DataFlavor.imageFlavor)
+                /** 仅接受标准图像类型。 */
+                override fun isDataFlavorSupported(flavor: DataFlavor) = flavor == DataFlavor.imageFlavor
+                /** 返回图像副本，拒绝不支持的数据类型。 */
+                override fun getTransferData(flavor: DataFlavor): Any {
+                    if (!isDataFlavorSupported(flavor)) throw UnsupportedFlavorException(flavor)
+                    return picture
+                }
+            })
+        }) { copied = true }
+    }
+
+    /** 两种导出都使用点击时的预览，切换图片后不再显示旧操作的结果。 */
+    private fun <T> export(target: Destination, write: (Bitmap) -> T, onSuccess: (T) -> Unit) {
+        if (saving) return
         val snapshot = image ?: return
         // 在切歌前保留像素引用。即使协程在执行前就被取消，完成回调也会释放该引用。
         val pixels = snapshot.asSkiaBitmap().makeClone()
-        saving = true
+        destination = target
+        copied = false
         message = ""
-        output = null
+        if (target == Destination.FILE) output = null
         scope.launch {
             try {
-                val saved = withContext(Dispatchers.IO) { savePng(folder, key, pixels.pngBytes()) }
-                if (image === snapshot) output = saved
+                val result = withContext(Dispatchers.IO) { write(pixels) }
+                if (image === snapshot) onSuccess(result)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (image === snapshot) message = failureText(e)
+                if (image === snapshot) message = if (target == Destination.CLIPBOARD)
+                    "无法将图片复制到剪贴板，请重试。" else failureText(e)
             } finally {
-                saving = false
+                destination = null
             }
         }.invokeOnCompletion { pixels.close() }
     }

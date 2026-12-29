@@ -5,6 +5,7 @@ package app.share2image.android
 import android.graphics.Bitmap
 import android.os.Build
 import androidx.activity.compose.BackHandler
+import app.share2image.core.UiLanguage
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -19,6 +20,8 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
+
+internal val LocalLanguage = staticCompositionLocalOf { UiLanguage.CHINESE }
 
 /** 页面只允许打开一个底部弹窗。关闭时 panel 为 null。 */
 private enum class Panel { COLORS, EXPORT }
@@ -58,7 +61,9 @@ internal fun ShareEditor(editor: EditorModel, onOpenItem: (DecodedItem) -> Unit,
     MaterialTheme(colorScheme = darkColorScheme()) {
         val art = artworkStyle()
         MaterialTheme(colorScheme = uiColors) {
-            EditorScreen(editor, state, dark, art, onOpenItem)
+            CompositionLocalProvider(LocalLanguage provides editor.language) {
+                EditorScreen(editor, state, dark, art, onOpenItem)
+            }
         }
     }
 }
@@ -105,7 +110,7 @@ private fun editorPreview(
         val tint = state.palette.getOrNull(index) ?: return Preview()
         coverColors(tint).primaryContainer.toArgb()
     } else null
-    return previewFor(editor, RenderRequest(item, state.layout, state.frame, background, style))
+    return previewFor(editor, RenderRequest(item, state.layout, state.frame, background, style, editor.language))
 }
 
 /** 每组绘制参数拥有自己的异步结果。参数一变旧任务自动取消，旧预览不会短暂变成可导出状态。 */
@@ -136,6 +141,7 @@ private fun EditorScreen(
     art: CardStyle,
     onOpenItem: (DecodedItem) -> Unit
 ) {
+    val lang = LocalLanguage.current
     var settings by rememberSaveable(state.fromShare) { mutableStateOf(false) }
     var panel by remember(state.generation, state.fromShare, state.frame, state.layout) { mutableStateOf<Panel?>(null) }
     var trial by remember(state.generation) { mutableIntStateOf(0) }
@@ -156,7 +162,7 @@ private fun EditorScreen(
         topBar = {
             CenterAlignedTopAppBar(
                 title = {
-                    Text(if (settings) "设置" else "Share2Image",
+                    Text(if (settings) lang["设置"] else "Share2Image",
                         style = MaterialTheme.typography.titleLarge, maxLines = 1)
                 },
                 navigationIcon = {
@@ -167,7 +173,7 @@ private fun EditorScreen(
                 actions = {
                     IconButton(onClick = { editor.changeAppearance(if (dark) Appearance.LIGHT else Appearance.DARK) }) {
                         Icon(painterResource(if (dark) R.drawable.ic_light else R.drawable.ic_dark),
-                            if (dark) "切换到浅色" else "切换到深色")
+                            if (dark) lang["切换到浅色"] else lang["切换到深色"])
                     }
                 }
             )
@@ -178,13 +184,13 @@ private fun EditorScreen(
                     selected = !settings,
                     onClick = { settings = false },
                     icon = { Icon(painterResource(R.drawable.ic_create), null) },
-                    label = { Text("制作", style = MaterialTheme.typography.labelMedium) }
+                    label = { Text(lang["制作"], style = MaterialTheme.typography.labelMedium) }
                 )
                 NavigationBarItem(
                     selected = settings,
                     onClick = { focus.clearFocus(); settings = true },
                     icon = { Icon(painterResource(R.drawable.ic_settings), null) },
-                    label = { Text("设置", style = MaterialTheme.typography.labelMedium) }
+                    label = { Text(lang["设置"], style = MaterialTheme.typography.labelMedium) }
                 )
             }
         }
@@ -196,7 +202,8 @@ private fun EditorScreen(
         val preview = key(state.renderAttempt) { editorPreview(editor, state, art, index) }
         val ready = preview.bitmap != null && !state.exporting
         if (settings) {
-            SettingsPage(area, state.appearance, editor::changeAppearance, editor.proxyAddress, editor::changeProxy)
+            SettingsPage(area, state.appearance, editor::changeAppearance, editor.proxyAddress, editor::changeProxy,
+                editor::changeLanguage)
         } else {
             MakePage(
                 area, editScroll, state, preview, ready, editor, onOpenItem,

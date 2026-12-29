@@ -16,6 +16,7 @@ import android.text.TextPaint
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.scale
 import androidx.core.graphics.withTranslation
+import app.share2image.core.UiLanguage
 import app.share2image.core.CardLayout
 import app.share2image.core.Geometry
 import app.share2image.core.Geometry.COVER_SIZE
@@ -54,8 +55,10 @@ internal data class RenderRequest(
     val layout: CardLayout,
     val frame: Frame,
     val background: Int?,
-    val style: CardStyle
+    val style: CardStyle,
+    val language: UiLanguage = UiLanguage.CHINESE
 ) {
+    val subtitle get() = language.subtitle(item.link, item.subtitle)
     val width: Int get() = layout.width(frame.cardOnly)
     val height: Int get() = layout.height(frame.cardOnly)
 }
@@ -205,7 +208,7 @@ internal object Artwork {
         val availableHeight = Geometry.TEXT_BOTTOM - Geometry.TEXT_TOP
         for ((titleSize, artistSize) in style.typeSteps) {
             val title = layout(request.item.title, titleSize, style.title, bold = true)
-            val artist = layout(request.item.subtitle, artistSize, style.artist, bold = false)
+            val artist = layout(request.subtitle, artistSize, style.artist, bold = false)
             val height = title.height + LINE_GAP + artist.height
             if (height > availableHeight) continue
             if (!fitsWidth(title) || !fitsWidth(artist)) continue

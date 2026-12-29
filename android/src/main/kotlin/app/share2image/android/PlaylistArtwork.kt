@@ -32,7 +32,7 @@ internal fun drawTrackList(canvas: Canvas, request: RenderRequest, paint: Paint)
         Artwork.drawCover(canvas, avatar, paint, ownerX, Grid.OWNER_Y - radius, Grid.AVATAR, radius)
         ownerX += Grid.AVATAR + 14f
     }
-    drawLine(canvas, item.subtitle, ownerX, Grid.OWNER_Y, Grid.OWNER_SIZE, 28f, style.title)
+    drawLine(canvas, request.subtitle, ownerX, Grid.OWNER_Y, Grid.OWNER_SIZE, 28f, style.title)
 
     item.tracks.forEachIndexed { index, track ->
         val top = Grid.ROW_TOP + index * Grid.ROW_STEP

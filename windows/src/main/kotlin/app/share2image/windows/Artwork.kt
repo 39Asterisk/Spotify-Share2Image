@@ -1,5 +1,6 @@
 package app.share2image.windows
 
+import app.share2image.core.UiLanguage
 import app.share2image.core.CardLayout
 import app.share2image.core.Geometry
 import app.share2image.core.ListGeometry
@@ -17,8 +18,9 @@ import kotlin.math.roundToInt
 /** 主封面只解码一次。两个版式按需缓存不可变的内容层，换色时只需合成背景。 */
 class Artwork(val item: ShareItem) : AutoCloseable {
     private val cover = decodeCover(item.cover)
-    private val portrait = lazy { drawCard(item, cover) }
-    private val list = lazy { drawList(item, cover) }
+    private var portrait: Bitmap? = null
+    private var list: Bitmap? = null
+    private var layerLanguage = UiLanguage.CHINESE
     val colors: List<Int> by lazy(this) {
         check(!cover.isClosed) { "封面已释放。" }
         val pixels = coverPixels(cover)
@@ -38,11 +40,23 @@ class Artwork(val item: ShareItem) : AutoCloseable {
 
     /** null 表示仅卡片，不触发取色。歌曲保持原有内卡颜色，专辑和歌单内卡跟随选色。 */
     @Synchronized
-    internal fun render(index: Int?, layout: CardLayout): Bitmap {
+    internal fun render(index: Int?, layout: CardLayout, language: UiLanguage = UiLanguage.CHINESE): Bitmap {
         check(!cover.isClosed) { "封面已释放。" }
         val square = layout == CardLayout.LIST
         require(!square || item.canList) { "没有可展示的歌单曲目，请选择封面卡片。" }
-        val layer = if (square) list.value else portrait.value
+        if (item.link is SpotifyLink.Playlist && layerLanguage != language) {
+            portrait?.close()
+            list?.close()
+            portrait = null
+            list = null
+            layerLanguage = language
+        }
+        val localized = item.copy(subtitle = language.subtitle(item.link, item.subtitle))
+        val layer = if (square) {
+            list ?: drawList(localized, cover).also { list = it }
+        } else {
+            portrait ?: drawCard(localized, cover).also { portrait = it }
+        }
         if (item.link is SpotifyLink.Track && index == null) return layer.makeClone()
         val background = index?.let { colors.getOrNull(it) ?: throw IOException("当前封面没有这个颜色，请重新选择。") }
         val width = layout.width(index == null)
@@ -66,8 +80,8 @@ class Artwork(val item: ShareItem) : AutoCloseable {
     @Synchronized
     override fun close() {
         if (cover.isClosed) return
-        if (portrait.isInitialized()) portrait.value.close()
-        if (list.isInitialized()) list.value.close()
+        portrait?.close()
+        list?.close()
         cover.close()
     }
 }
