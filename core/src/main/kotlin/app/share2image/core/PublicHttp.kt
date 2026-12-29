@@ -7,6 +7,7 @@ import java.io.InterruptedIOException
 import java.net.ConnectException
 import java.net.SocketTimeoutException
 import java.net.URI
+import java.net.Proxy
 import java.net.URISyntaxException
 import java.net.UnknownHostException
 import java.util.zip.GZIPInputStream
@@ -22,7 +23,7 @@ internal enum class Payload(val isPage: Boolean, val limit: Int) {
 }
 
 /** 只访问固定的分享页和图片域名。这里不接收用户提供的任意下载地址，也不使用账号或 Cookie。 */
-internal object PublicHttp : TrackSource, CollectionSource {
+internal object PublicHttp {
     private const val CONNECT_MS = 8_000
     private const val READ_MS = 12_000
     private const val TOTAL_NS = 25_000_000_000L
@@ -31,25 +32,28 @@ internal object PublicHttp : TrackSource, CollectionSource {
     private val jpegHeader = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte())
     private val pngHeader = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 13, 10, 26, 10)
 
-    /** 从 ID 构造规范地址，不转发用户分享链接的跟踪参数。只读公开的 HTML 头部。 */
-    override fun readPage(id: String): String {
-        val url = URI(SpotifyLink.Track(id).url)
-        return String(download(url, Payload.TRACK_HEAD), Charsets.UTF_8)
+    /** 一次加载中的页面、重定向和所有图片共用同一份代理设置。 */
+    class Client(private val proxy: Proxy?) : TrackSource, CollectionSource {
+        /** 从 ID 构造规范地址，不转发用户分享链接的跟踪参数。只读公开的 HTML 头部。 */
+        override fun readPage(id: String): String {
+            val url = URI(SpotifyLink.Track(id).url)
+            return String(download(url, Payload.TRACK_HEAD, proxy), Charsets.UTF_8)
+        }
+
+        /** 专辑和歌单通过 Accept-Language 请求中文，直接访问规范网址，省去地区前缀跳转。 */
+        override fun readCollection(link: SpotifyLink): String =
+            String(download(URI(link.url), Payload.COLLECTION, proxy), Charsets.UTF_8)
+
+        /** 读取需要用于成图和取色的主封面。 */
+        override fun readCover(url: URI): ByteArray = readImage(url, Payload.COVER, proxy)
+
+        /** 创建者头像和行封面仅用于列表，限制单张体积与等待时间。 */
+        override fun readThumbnail(url: URI): ByteArray = readImage(url, Payload.THUMBNAIL, proxy)
     }
 
-    /** 专辑和歌单通过 Accept-Language 请求中文，直接访问规范网址，省去地区前缀跳转。 */
-    override fun readCollection(link: SpotifyLink): String =
-        String(download(URI(link.url), Payload.COLLECTION), Charsets.UTF_8)
-
-    /** 读取需要用于成图和取色的主封面。 */
-    override fun readCover(url: URI): ByteArray = readImage(url, Payload.COVER)
-
-    /** 创建者头像和行封面仅用于列表，限制单张体积与等待时间。 */
-    override fun readThumbnail(url: URI): ByteArray = readImage(url, Payload.THUMBNAIL)
-
     /** 在图片解码之前检查文件头，避免把错误页面当成一张有效图片。 */
-    private fun readImage(url: URI, kind: Payload): ByteArray {
-        val data = download(coverUri(url.toString()), kind)
+    private fun readImage(url: URI, kind: Payload, proxy: Proxy?): ByteArray {
+        val data = download(coverUri(url.toString()), kind, proxy)
         if (!data.hasHeader(jpegHeader) && !data.hasHeader(pngHeader)) {
             throw IOException("封面不是受支持的 JPEG 或 PNG 图片。")
         }
@@ -78,14 +82,14 @@ internal object PublicHttp : TrackSource, CollectionSource {
     }
 
     /** 将网络异常翻译为简明的操作提示。最多跟随两次受控跳转，避免陷入循环。 */
-    private fun download(initial: URI, payload: Payload): ByteArray {
+    private fun download(initial: URI, payload: Payload, proxy: Proxy?): ByteArray {
         val start = System.nanoTime()
         val kind = if (payload.isPage) "分享信息" else "图片"
         var current = initial
         try {
             repeat(3) {
                 checkActive(start)
-                val connection = open(current, payload)
+                val connection = open(current, payload, proxy)
                 var reusable = false
                 try {
                     val code = connection.responseCode
@@ -104,10 +108,12 @@ internal object PublicHttp : TrackSource, CollectionSource {
             }
             throw IOException("获取$kind 时跳转次数过多。")
         } catch (error: UnknownHostException) {
+            if (proxy != null) throw IOException("无法解析 HTTP 代理地址，请检查代理设置。", error)
             throw IOException("无法解析$kind 的服务器地址，请检查网络或 DNS。", error)
         } catch (error: SocketTimeoutException) {
             throw IOException("获取$kind 超时，请检查网络后重试。", error)
         } catch (error: ConnectException) {
+            if (proxy != null) throw IOException("无法连接 HTTP 代理，请检查地址和端口。", error)
             throw IOException("无法连接到$kind 服务器，请检查网络后重试。", error)
         } catch (error: SSLException) {
             throw IOException("无法验证$kind 服务器的安全连接，请检查系统时间和网络。", error)
@@ -115,8 +121,9 @@ internal object PublicHttp : TrackSource, CollectionSource {
     }
 
     /** 连接超时与读取超时分别设置，既避免连不上服务器，又避免传输中途一直等待。 */
-    private fun open(uri: URI, payload: Payload): HttpsURLConnection {
-        val connection = uri.toURL().openConnection() as HttpsURLConnection
+    private fun open(uri: URI, payload: Payload, proxy: Proxy?): HttpsURLConnection {
+        val url = uri.toURL()
+        val connection = (if (proxy == null) url.openConnection() else url.openConnection(proxy)) as HttpsURLConnection
         return connection.apply {
             connectTimeout = if (payload == Payload.THUMBNAIL) 4000 else CONNECT_MS
             readTimeout = if (payload == Payload.THUMBNAIL) 5000 else READ_MS

@@ -11,6 +11,7 @@ import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.share2image.core.CardLayout
+import app.share2image.core.HttpProxy
 import app.share2image.core.Palette
 import app.share2image.core.ShareItem
 import app.share2image.core.Spotify
@@ -79,10 +80,11 @@ internal sealed interface EditorEvent {
  */
 internal class EditorModel @JvmOverloads constructor(
     app: Application,
-    private val resolve: (SpotifyLink) -> ShareItem = Spotify::load,
+    private val resolve: ((SpotifyLink) -> ShareItem)? = null,
     private val analyze: (Bitmap) -> List<Int> = Artwork::analyze
 ) : AndroidViewModel(app) {
     private companion object {
+        const val KEY_PROXY = "http.proxy"
         const val KEY_APPEARANCE = "mode"
         const val KEY_LINK = "editor.link"
         const val KEY_CARD = "editor.cardOnly"
@@ -92,6 +94,16 @@ internal class EditorModel @JvmOverloads constructor(
     }
 
     private val preferences = app.getSharedPreferences("appearance", Application.MODE_PRIVATE)
+    var proxyAddress by mutableStateOf(preferences.all[KEY_PROXY] as? String ?: "")
+        private set
+
+    /** 仅在用户确认后更新私有配置，已经开始的加载继续使用原来的代理。 */
+    fun changeProxy(address: String) {
+        val proxy = HttpProxy.parse(address)
+        preferences.edit { putString(KEY_PROXY, proxy.address) }
+        proxyAddress = proxy.address
+    }
+
     private val eventQueue = Channel<EditorEvent>(Channel.BUFFERED)
     val events = eventQueue.receiveAsFlow()
 
@@ -206,7 +218,10 @@ internal class EditorModel @JvmOverloads constructor(
             if (debounce) delay(300)
             try {
                 val item = querySlots.withPermit {
-                    val source = runInterruptible(Dispatchers.IO) { resolve(resource) }
+                    val address = proxyAddress
+                    val source = runInterruptible(Dispatchers.IO) {
+                        resolve?.invoke(resource) ?: Spotify.load(resource, proxy = HttpProxy.parse(address))
+                    }
                     ensureActive()
                     require(source.link.url == resource.url) { "返回的内容与链接不匹配，请重新加载。" }
                     withContext(Dispatchers.Default) { Artwork.decode(source) }

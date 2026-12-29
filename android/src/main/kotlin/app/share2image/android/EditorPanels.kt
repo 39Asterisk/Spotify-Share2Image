@@ -12,9 +12,15 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -23,7 +29,9 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import app.share2image.core.HttpProxy
 import app.share2image.core.ProjectInfo
 import java.util.Locale
 
@@ -118,9 +126,12 @@ internal fun ExportSheet(request: RenderRequest, onCancel: () -> Unit, onPick: (
     }
 }
 
-/** 设置页只修改界面外观，不覆盖编辑页中选好的底色或导出范围。 */
+/** 设置页修改界面外观和网络配置，不覆盖编辑页中选好的底色或导出范围。 */
 @Composable
-internal fun ThemeSettings(modifier: Modifier, current: Appearance, select: (Appearance) -> Unit) {
+internal fun SettingsPage(
+    modifier: Modifier, current: Appearance, select: (Appearance) -> Unit,
+    proxyAddress: String, saveProxy: (String) -> Unit
+) {
     Column(
         modifier.verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -141,6 +152,8 @@ internal fun ThemeSettings(modifier: Modifier, current: Appearance, select: (App
                 }
             }
         }
+        Text("网络", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+        ProxySettings(proxyAddress, saveProxy)
         Text("导出", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
         ElevatedCard(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -154,6 +167,43 @@ internal fun ThemeSettings(modifier: Modifier, current: Appearance, select: (App
         }
         Text("关于 Share2Image", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
         ProjectCard()
+    }
+}
+
+/** 显示已保存的地址，取消编辑时丢弃草稿。 */
+@Composable
+private fun ProxySettings(address: String, save: (String) -> Unit) {
+    var editing by rememberSaveable { mutableStateOf(false) }
+    ElevatedCard(onClick = { editing = true }, modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.extraLarge) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("HTTP 代理", style = MaterialTheme.typography.bodyLarge)
+            Text(address.ifBlank { "跟随系统" }, style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+    if (editing) {
+        var draft by rememberSaveable(address) { mutableStateOf(address) }
+        val invalid = remember(draft) { runCatching { HttpProxy.parse(draft) }.exceptionOrNull()?.message }
+        AlertDialog(
+            onDismissRequest = { editing = false },
+            title = { Text("HTTP 代理") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    OutlinedTextField(
+                        value = draft, onValueChange = { draft = it }, singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                        label = { Text("地址和端口") },
+                        isError = invalid != null, modifier = Modifier.fillMaxWidth(),
+                        supportingText = { Text(invalid ?: "留空跟随系统。保存后从下一次加载开始生效。") }
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = invalid == null, onClick = { save(draft); editing = false }) { Text("保存") }
+            },
+            dismissButton = { TextButton(onClick = { editing = false }) { Text("取消") } }
+        )
     }
 }
 

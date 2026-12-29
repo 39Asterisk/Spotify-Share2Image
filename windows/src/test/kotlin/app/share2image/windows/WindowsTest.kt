@@ -209,6 +209,20 @@ class WindowsTest {
         }
     }
 
+    /** 验证代理与导出范围一起保存，非法输入不会覆盖旧值。 */
+    @Test fun proxySettingsRoundTrip() {
+        settings.save(true, "127.0.0.1:7890")
+        val saved = CliSettings(settingsPath).read()
+        assertTrue(saved.cardOnly)
+        assertEquals("http://127.0.0.1:7890", saved.proxy.address)
+        assertThrows(IllegalArgumentException::class.java) { settings.save(false, "socks://localhost:1080") }
+        assertEquals(saved.proxy.address, settings.read().proxy.address)
+        settings.save(false, "")
+        assertNull(settings.read().proxy.route)
+        Files.writeString(settingsPath, "cli.cardOnly=true\nhttp.proxy=localhost:65536\n")
+        assertThrows(IOException::class.java) { settings.read() }
+    }
+
     /** 设置可以反复替换，遇到同名空目录时保留目录，不遗留未写完的文件。 */
     @Test fun settingsPreserveExistingDirectory() {
         settings.save(true)

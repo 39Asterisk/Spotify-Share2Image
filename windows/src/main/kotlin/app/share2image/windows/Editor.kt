@@ -26,7 +26,7 @@ internal fun bitmap(bytes: ByteArray): ImageBitmap =
 /** 所有界面状态都在主线程更新。网络、图片合成和文件写入交给工作线程。 */
 class Editor(
     private val scope: CoroutineScope,
-    private val resolve: (SpotifyLink) -> ShareItem = Spotify::load
+    private val resolve: (SpotifyLink) -> ShareItem = { Spotify.load(it, proxy = CliSettings().read().proxy) }
 ) {
     var link by mutableStateOf("")
         private set

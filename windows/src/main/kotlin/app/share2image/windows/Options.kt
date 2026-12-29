@@ -18,6 +18,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.share2image.core.HttpProxy
 import app.share2image.core.ProjectInfo
 import app.share2image.core.ProjectLink
 import kotlinx.coroutines.CancellationException
@@ -101,13 +102,17 @@ internal fun ProjectDetails(open: (ProjectLink) -> Unit) {
 internal fun SettingsDialog(close: () -> Unit) {
     val scope = rememberCoroutineScope()
     val file = remember { CliSettings() }
+    var address by remember { mutableStateOf("") }
+    val invalid = remember(address) { runCatching { HttpProxy.parse(address) }.exceptionOrNull()?.message }
     var choice by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf("") }
     var linkError by remember { mutableStateOf(false) }
     LaunchedEffect(file) {
         try {
-            choice = withContext(Dispatchers.IO) { file.cardOnly() }
+            val options = withContext(Dispatchers.IO) { file.read() }
+            choice = options.cardOnly
+            address = options.proxy.address
         } catch (problem: Exception) {
             error = failureText(problem)
         } finally {
@@ -120,6 +125,16 @@ internal fun SettingsDialog(close: () -> Unit) {
         title = { Text("设置") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
+                Heading("网络")
+                OutlinedTextField(
+                    value = address, onValueChange = { address = it }, enabled = !busy,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp), singleLine = true,
+                    label = { Text("HTTP 代理") },
+                    isError = invalid != null
+                )
+                if (invalid != null) Text(invalid, color = MaterialTheme.colorScheme.error)
+                Caption("留空跟随系统。保存后对编辑器和 ssti 的下一次加载生效。")
+                HorizontalDivider(Modifier.padding(vertical = 16.dp))
                 Heading("命令行")
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = choice, onCheckedChange = { choice = it }, enabled = !busy)
@@ -144,11 +159,11 @@ internal fun SettingsDialog(close: () -> Unit) {
             }
         },
         confirmButton = {
-            Button(enabled = !busy, onClick = {
+            Button(enabled = !busy && invalid == null, onClick = {
                 busy = true
                 scope.launch {
                     try {
-                        withContext(Dispatchers.IO) { file.save(choice) }
+                        withContext(Dispatchers.IO) { file.save(choice, address) }
                         close()
                     } catch (problem: Exception) {
                         error = failureText(problem)

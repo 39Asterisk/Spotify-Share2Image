@@ -47,13 +47,14 @@ fun runCli(
         return 2
     }
     return try {
-        val onlyCard = settings.cardOnly()
+        val options = settings.read()
         // 测试可注入离线数据。实际使用 --cover 时不必等待列表中最多五张可选图片。
-        val item = resolve?.invoke(link) ?: Spotify.load(link, includeThumbnails = requested != CardLayout.COVER)
+        val item = resolve?.invoke(link) ?: Spotify.load(link, includeThumbnails = requested != CardLayout.COVER,
+            proxy = options.proxy)
         require(item.link.url == link.url) { "返回的内容与输入链接不一致。" }
         val fallback = item.listUnavailable && requested != CardLayout.COVER
         val layout = layoutFor(link, requested, item.tracks.isNotEmpty())
-        val png = Artwork(item).use { it.png(if (onlyCard) null else 0, layout) }
+        val png = Artwork(item).use { it.png(if (options.cardOnly) null else 0, layout) }
         val result = savePng(folder, link, png)
         // 标准输出只保留绝对路径，便于脚本直接读取。自动回退的说明写入标准错误流。
         if (fallback) error("未能获取歌单曲目，已导出封面卡片。")

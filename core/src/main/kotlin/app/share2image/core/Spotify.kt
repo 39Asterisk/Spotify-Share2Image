@@ -78,18 +78,21 @@ object Spotify {
 
     /** 命令行明确选择歌单封面时，可以跳过不参与成图的头像和行封面下载。 */
     @Throws(IOException::class)
-    internal fun load(link: SpotifyLink, includeThumbnails: Boolean): ShareItem = when (link) {
-        is SpotifyLink.Track -> TrackLoader(PublicHttp).load(link).let {
-            ShareItem(link, it.title, it.artist, it.cover)
+    internal fun load(link: SpotifyLink, includeThumbnails: Boolean = true, proxy: HttpProxy? = null): ShareItem {
+        val client = PublicHttp.Client(proxy?.route)
+        return when (link) {
+            is SpotifyLink.Track -> TrackLoader(client).load(link).let {
+                ShareItem(link, it.title, it.artist, it.cover)
+            }
+            is SpotifyLink.Album -> AlbumLoader(client).load(link)
+            is SpotifyLink.Playlist -> PlaylistLoader(client, includeThumbnails).load(link)
         }
-        is SpotifyLink.Album -> AlbumLoader(PublicHttp).load(link)
-        is SpotifyLink.Playlist -> PlaylistLoader(PublicHttp, includeThumbnails).load(link)
     }
 
     /** 根据已经校验过的歌曲 ID 加载公开分享信息和图片。这是阻塞操作，不能在界面线程调用。 */
     @Throws(IOException::class)
     fun resolve(id: String): Track {
-        return TrackLoader(PublicHttp).load(SpotifyLink.Track(id))
+        return TrackLoader(PublicHttp.Client(null)).load(SpotifyLink.Track(id))
     }
 }
 

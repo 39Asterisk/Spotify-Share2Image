@@ -37,7 +37,7 @@ ssti --list https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M
 - 默认导出带底图的 PNG，自动选色。打开窗口右上角「设置」，勾选「仅导出卡片」并保存，之后所有类型的命令都只导出内卡。编辑器临时选择的范围、版式和颜色不会改变命令行设置。
 - 图片保存在命令执行时的当前目录，分别命名为 `<ID>.song.png`、`<ID>.album.png`、`<ID>.playlist.png`。两种歌单版式共用命名规则，重名时依次追加编号，如 `<ID>.playlist-2.png`。
 - 成功返回 `0`，标准输出只写成品绝对路径。默认列表或指定 `--list` 时若没有可展示的曲目，会自动导出封面卡片，标准错误流给出提示，仍返回 `0`。指定 `--cover` 时无需此提示。运行失败返回 `1`，参数错误返回 `2`，原因写到标准错误流。
-- 命令行设置位于 `%LOCALAPPDATA%\Share2Image\settings.properties`。
+- 命令行和 HTTP 代理设置位于 `%LOCALAPPDATA%\Share2Image\settings.properties`。
 - 首次使用时缺少设置文件会默认导出整图。已有文件为空、超过 64 KiB、UTF-8 编码错误、缺少 `cli.cardOnly` 或其值无效时，命令在联网前退出并返回 `1`。打开编辑器的「设置」，选择导出范围并保存即可修复。保存时先在同一目录写临时文件，再原子替换旧设置。若目标是同名目录，会保留目录并提示检查路径。
 - 客户端自带 Java 运行时和绘图库。获取公开分享信息及封面需要访问 Spotify。无法读取公开页面、资源与链接不匹配或主封面损坏时，程序会提示失败。
 
@@ -61,7 +61,7 @@ pwsh -File .\windows\build.ps1
 | `WindowTitleBar.kt`、`src/main/cpp/TitleBar.cpp` | 顶部应用标识与设置、系统按钮保留区、AWT 窗口线程与 Windows App SDK 互操作 |
 | `build-titlebar.ps1` | 编译 x64 JNI 桥接库 |
 | `deploy-runtime.ps1`、`merge-titlebar-manifest.ps1`、`ManifestTool.cs` | 提取自包含组件和许可，合并图形启动器的应用清单并验证激活上下文 |
-| `Options.kt` | 封面色板与独立的命令行设置 |
+| `Options.kt` | 封面色板、命令行与 HTTP 代理设置 |
 | `Editor.kt` | 输入校验、版式和范围切换、取消旧请求、保存和回链 |
 | `Cli.kt` | 校验命令行输入，区分标准输出、标准错误和退出码 |
 | `Artwork.kt`、`Credits.kt` | Skiko 离屏绘制竖版和方形列表、文字排版与 PNG 编码 |

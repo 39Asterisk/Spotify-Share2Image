@@ -224,8 +224,8 @@ if ($LASTEXITCODE) { throw 'APK 签名失败' }
 
 ## 维护约定
 
-- Windows 和 Android 的「设置 → 关于 Share2Image」共用 [ProjectInfo.kt](../core/src/main/kotlin/app/share2image/core/ProjectInfo.kt)。`RELEASE_NAME` 保存界面显示的发布名称 `v1.0.0-Release`。`TAG` 保存 GitHub 标签 `v1.0.0-release`，用于版本和协议链接。界面离线显示，只有点击才打开链接。`tools/test-core.ps1` 会核对 Android、Windows 和安装器的版本，在 GitHub 标签触发的构建中还会核对 `GITHUB_REF_NAME`。
-- v1.0.0-Release 的 Android 版本名和安装器显示版本为 `1.0.0-Release`。Windows jpackage 启动器只接受数字版本，使用 `1.0.0`。安装器的数字文件版本为 `1.0.0.0`。
+- Windows 和 Android 的「设置 → 关于 Share2Image」共用 [ProjectInfo.kt](../core/src/main/kotlin/app/share2image/core/ProjectInfo.kt)。`RELEASE_NAME` 保存界面显示的发布名称 `v1.0.1-Release`。`TAG` 保存 GitHub 标签 `v1.0.1-release`，用于版本和协议链接。界面离线显示，只有点击才打开链接。`tools/test-core.ps1` 会核对 Android、Windows 和安装器的版本，在 GitHub 标签触发的构建中还会核对 `GITHUB_REF_NAME`。
+- v1.0.1-Release 的 Android 版本名和安装器显示版本为 `1.0.1-Release`。Windows jpackage 启动器只接受数字版本，使用 `1.0.1`。安装器的数字文件版本为 `1.0.1.0`。
 - 新增的函数在定义处写中文说明，指出它解决什么问题、输入输出是什么，以及哪些失败需要调用者处理。复杂的分支在附近补充理由。
 - 改动网络代码时保留 HTTPS、域名校验、大小限制、取消和超时逻辑。停止导出时清除旧图，并给出可以采取行动的提示。
 - Android 的交互组件统一使用 `androidx.compose.material3`。界面颜色、字体和形状来自 MaterialTheme。封面色映射到局部主题，不改变应用的动态色。

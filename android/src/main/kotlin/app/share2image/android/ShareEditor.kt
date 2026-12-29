@@ -196,7 +196,7 @@ private fun EditorScreen(
         val preview = key(state.renderAttempt) { editorPreview(editor, state, art, index) }
         val ready = preview.bitmap != null && !state.exporting
         if (settings) {
-            ThemeSettings(area, state.appearance, editor::changeAppearance)
+            SettingsPage(area, state.appearance, editor::changeAppearance, editor.proxyAddress, editor::changeProxy)
         } else {
             MakePage(
                 area, editScroll, state, preview, ready, editor, onOpenItem,

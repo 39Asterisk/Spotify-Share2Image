@@ -1,6 +1,7 @@
 package app.share2image.windows
 
 import app.share2image.core.FIRST_LAUNCH_LINK
+import app.share2image.core.HttpProxy
 import app.share2image.core.SpotifyLink
 import java.io.IOException
 import java.nio.charset.CharacterCodingException
@@ -61,12 +62,12 @@ internal fun takeFirstDesktopLink(directory: Path = appDataDirectory()): String?
     null
 }
 
-/** 编辑器临时选色不写入磁盘。这个文件只管理由用户明确保存的命令行设置。 */
+/** 编辑器临时选色不写入磁盘。界面和命令行共用网络设置。 */
 class CliSettings(path: Path = appDataDirectory().resolve("settings.properties")) {
     private val path = path.toAbsolutePath().normalize()
 
     companion object {
-        // 正常设置只有一行。为手动注释留出空间，同时防止误读很大的文件。
+        // 为手动注释留出空间，同时防止误读很大的文件。
         private const val MAX_SETTINGS_BYTES = 64 * 1024
     }
 
@@ -75,8 +76,14 @@ class CliSettings(path: Path = appDataDirectory().resolve("settings.properties")
         if (Files.isDirectory(path)) throw IOException("命令行设置路径是文件夹，请先检查 $path。")
     }
 
-    /** 只有缺少设置文件时才默认带底图。损坏、超限或编码错误都应在联网前提示用户。 */
-    fun cardOnly(): Boolean {
+    /** 旧版配置未指定 HTTP 代理时沿用系统设置。 */
+    internal data class Values(val cardOnly: Boolean, val proxy: HttpProxy)
+
+    /** 读取命令行的导出范围。 */
+    fun cardOnly(): Boolean = read().cardOnly
+
+    /** 从同一份文件快照读取网络配置和命令行偏好。 */
+    internal fun read(): Values {
         checkLocation()
         val values = Properties()
         try {
@@ -86,21 +93,29 @@ class CliSettings(path: Path = appDataDirectory().resolve("settings.properties")
             val text = bytes.decodeToString(throwOnInvalidSequence = true).removePrefix("\uFEFF")
             values.load(text.reader())
         } catch (_: NoSuchFileException) {
-            return false
+            return Values(false, HttpProxy.parse(""))
         } catch (e: CharacterCodingException) {
             throw IOException("命令行设置不是有效的 UTF-8 文本，请在设置中重新保存。", e)
         } catch (e: IllegalArgumentException) {
             throw IOException("命令行设置的转义字符无效，请在设置中重新保存。", e)
         }
-        return values.getProperty("cli.cardOnly")?.trim()?.toBooleanStrictOrNull()
+        val cardOnly = values.getProperty("cli.cardOnly")?.trim()?.toBooleanStrictOrNull()
             ?: throw IOException("命令行设置缺少 cli.cardOnly 或值无效，请在设置中重新保存。")
+        val proxy = try {
+            HttpProxy.parse(values.getProperty("http.proxy", ""))
+        } catch (e: IllegalArgumentException) {
+            throw IOException("HTTP 代理设置无效，请在设置中重新保存。", e)
+        }
+        return Values(cardOnly, proxy)
     }
 
     /** 先写同目录临时文件，再一次性替换设置。并发运行的 ssti 可以读到完整的新设置或旧设置。 */
-    fun save(cardOnly: Boolean) {
+    fun save(cardOnly: Boolean, address: String = "") {
+        val proxy = HttpProxy.parse(address)
         checkLocation()
         Files.createDirectories(path.parent)
-        publish(path.parent, "cli.cardOnly=$cardOnly\n".toByteArray()) { part ->
+        val network = if (proxy.route == null) "" else "http.proxy=${proxy.address}\n"
+        publish(path.parent, "cli.cardOnly=$cardOnly\n$network".toByteArray()) { part ->
             try {
                 Files.move(part, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
             } catch (e: AtomicMoveNotSupportedException) {

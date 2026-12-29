@@ -10,11 +10,11 @@
 
 <p align="center">
   把 Spotify 歌曲、专辑或歌单链接变成 PNG 分享卡。<br>
-  <strong>v1.0.0-Release · Windows 10 / 11 x64 · Android 10+</strong>
+  <strong>v1.0.1-Release · Windows 10 / 11 x64 · Android 10+</strong>
 </p>
 
 <p align="center">
-  <a href="https://github.com/39Asterisk/Spotify-Share2Image/releases/tag/v1.0.0-release">下载 v1.0.0 正式版</a> ·
+  <a href="https://github.com/39Asterisk/Spotify-Share2Image/releases/tag/v1.0.1-release">下载 v1.0.1 正式版</a> ·
   <a href="#发布文件">发布文件</a> ·
   <a href="#版本记录">版本记录</a> ·
   <a href="#快速开始">快速开始</a> ·
@@ -41,20 +41,22 @@
 
 ## 发布文件
 
-v1.0.0 转为正式版的主要原因是 Android 发布包已改由 GitHub Actions 使用专用发布密钥自动签名并核对证书。这个版本也修复了 Android 预览就绪后「导出 PNG」按钮缺少无障碍名称的问题。
+v1.0.1 为 Windows 和 Android 新增 HTTP 代理设置。Windows 命令行工具 `ssti` 与桌面编辑器共用代理配置。
 
 **Android 用户从 Beta 3 或更早版本升级时，请先保存需要的内容，再卸载旧版并安装正式版。** 旧版使用调试证书，无法直接覆盖安装。卸载会清除外观设置等应用私有数据。后续 Beta 和正式版共用同一把发布密钥，可正常覆盖升级。
 
-| 平台 | 下载 v1.0.0-Release | 说明 |
+| 平台 | 下载 v1.0.1-Release | 说明 |
 | --- | --- | --- |
-| Windows 安装版 | [Spotify-Share2Image_v1.0.0-Release_Windows-x64-Installer.exe](https://github.com/39Asterisk/Spotify-Share2Image/releases/download/v1.0.0-release/Spotify-Share2Image_v1.0.0-Release_Windows-x64-Installer.exe) | 含编辑器和 Java 运行时，可将 `ssti` 添加到用户 PATH |
-| Windows 便携版 | [Spotify-Share2Image_v1.0.0-Release_Windows-x64-Portable.zip](https://github.com/39Asterisk/Spotify-Share2Image/releases/download/v1.0.0-release/Spotify-Share2Image_v1.0.0-Release_Windows-x64-Portable.zip) | 完整解压后运行，内含 `Share2Image.exe`、`ssti.exe` 和 Java 运行时 |
-| Android 10 及以上 | [Spotify-Share2Image_v1.0.0-Release_Android-Universal.apk](https://github.com/39Asterisk/Spotify-Share2Image/releases/download/v1.0.0-release/Spotify-Share2Image_v1.0.0-Release_Android-Universal.apk) | 通用 APK，版本码 5，支持粘贴链接及接收 Spotify 分享 |
-| 源码 | [Spotify-Share2Image_v1.0.0-Release_Source.zip](https://github.com/39Asterisk/Spotify-Share2Image/releases/download/v1.0.0-release/Spotify-Share2Image_v1.0.0-Release_Source.zip) | 与[正式版标签](https://github.com/39Asterisk/Spotify-Share2Image/tree/v1.0.0-release)对应的源码快照 |
+| Windows 安装版 | [Spotify-Share2Image_v1.0.1-Release_Windows-x64-Installer.exe](https://github.com/39Asterisk/Spotify-Share2Image/releases/download/v1.0.1-release/Spotify-Share2Image_v1.0.1-Release_Windows-x64-Installer.exe) | 含编辑器和 Java 运行时，可将 `ssti` 添加到用户 PATH |
+| Windows 便携版 | [Spotify-Share2Image_v1.0.1-Release_Windows-x64-Portable.zip](https://github.com/39Asterisk/Spotify-Share2Image/releases/download/v1.0.1-release/Spotify-Share2Image_v1.0.1-Release_Windows-x64-Portable.zip) | 完整解压后运行，内含 `Share2Image.exe`、`ssti.exe` 和 Java 运行时 |
+| Android 10 及以上 | [Spotify-Share2Image_v1.0.1-Release_Android-Universal.apk](https://github.com/39Asterisk/Spotify-Share2Image/releases/download/v1.0.1-release/Spotify-Share2Image_v1.0.1-Release_Android-Universal.apk) | 通用 APK，版本码 6，支持粘贴链接及接收 Spotify 分享 |
+| 源码 | [Spotify-Share2Image_v1.0.1-Release_Source.zip](https://github.com/39Asterisk/Spotify-Share2Image/releases/download/v1.0.1-release/Spotify-Share2Image_v1.0.1-Release_Source.zip) | 与[正式版标签](https://github.com/39Asterisk/Spotify-Share2Image/tree/v1.0.1-release)对应的源码快照 |
 
-下载后可用 [SHA256SUMS.txt](https://github.com/39Asterisk/Spotify-Share2Image/releases/download/v1.0.0-release/SHA256SUMS.txt) 核对以上四个文件。Windows 程序未做代码签名。
+下载后可用 [SHA256SUMS.txt](https://github.com/39Asterisk/Spotify-Share2Image/releases/download/v1.0.1-release/SHA256SUMS.txt) 核对以上四个文件。Windows 程序未做代码签名。
 
 ## 快速开始
+
+Windows 和 Android 均支持在「设置 → 网络」中配置 HTTP 代理。
 
 ### Windows
 
@@ -132,6 +134,7 @@ Android Release 构建和签名步骤见[构建与维护指南](docs/implementat
 
 | 发布说明与下载 | 应用版本 | 对应文档 | 原始构建提交 | 主要变化 |
 | --- | --- | --- | --- | --- |
+| [v1.0.1-Release](https://github.com/39Asterisk/Spotify-Share2Image/releases/tag/v1.0.1-release) | `1.0.1-Release` | [正式版使用说明](https://github.com/39Asterisk/Spotify-Share2Image/blob/v1.0.1-release/README.md) | [v1.0.1-release](https://github.com/39Asterisk/Spotify-Share2Image/tree/v1.0.1-release) | Windows 和 Android 支持 HTTP 代理 |
 | [v1.0.0-Release](https://github.com/39Asterisk/Spotify-Share2Image/releases/tag/v1.0.0-release) | `1.0.0-Release` | [正式版使用说明](https://github.com/39Asterisk/Spotify-Share2Image/blob/v1.0.0-release/README.md) | [v1.0.0-release](https://github.com/39Asterisk/Spotify-Share2Image/tree/v1.0.0-release) | GitHub Actions 自动签署 Android 发布包，修复「导出 PNG」按钮的读屏名称 |
 | [v1.0.0-beta.3](https://github.com/39Asterisk/Spotify-Share2Image/releases/tag/v1.0.0-beta.3) | `1.0.0-beta.3` | [Beta 3 使用说明](https://github.com/39Asterisk/Spotify-Share2Image/blob/v1.0.0-beta.3/README.md) | [d396652](https://github.com/39Asterisk/Spotify-Share2Image/commit/d3966527d6b8e2f50dc75133fab98a04b0393c7d6a02d1af5b2a8450699e3dd0) | 改进预览加载，新增首次启动示例和 Windows 原生标题栏 |
 | [v1.0.0-beta.2](https://github.com/39Asterisk/Spotify-Share2Image/releases/tag/v1.0.0-beta.2) | `0.1.1` | [Beta 2 使用说明](https://github.com/39Asterisk/Spotify-Share2Image/blob/v1.0.0-beta.2/README.md) | [db6f113](https://github.com/39Asterisk/Spotify-Share2Image/commit/db6f113ba898c9b5119b33be0dedf8bcd00572de21a9ff6b44816e375a7a845d) | 新增专辑、公开歌单和 Windows 便携包 |

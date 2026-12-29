@@ -246,8 +246,37 @@ private fun checkOnline() {
     }
 }
 
+/** 仅在回环地址模拟 HTTP 代理，收到 CONNECT 后立即拒绝，不访问外网。 */
+private fun checkProxy() {
+    check(HttpProxy.parse("  ").route == null)
+    check(HttpProxy.parse(" HTTP://localhost:65535/ ").address == "http://localhost:65535")
+    check(HttpProxy.parse("[::1]:1").address == "http://[::1]:1")
+    for (bad in listOf("https://host:80", "socks5://host:80", "user:pass@host:80", "host",
+        ":80", "host:0", "host:65536", "host:80/path", "host:80?q", "host:80#x", "host:abc")) {
+        rejects<IllegalArgumentException> { HttpProxy.parse(bad) }
+    }
+    val local = java.net.InetAddress.getByName("127.0.0.1")
+    java.net.ServerSocket(0, 1, local).use { server ->
+        server.soTimeout = 5000
+        val proxy = HttpProxy.parse("127.0.0.1:${server.localPort}")
+        val request = java.util.concurrent.CompletableFuture.supplyAsync {
+            server.accept().use { socket ->
+                socket.soTimeout = 5000
+                val reader = socket.getInputStream().bufferedReader()
+                val first = reader.readLine()
+                while (!reader.readLine().isNullOrEmpty()) Unit
+                socket.getOutputStream().write("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n".toByteArray())
+                first
+            }
+        }
+        rejects<IOException> { Spotify.load(SpotifyLink.Track(SONG), proxy = proxy) }
+        check(request.get().startsWith("CONNECT open.spotify.com:443 "))
+    }
+}
+
 /** 直接运行时只测离线规则。传 --online 会继续访问真实链接。 */
 fun main(args: Array<String>) {
+    checkProxy()
     checkProjectInfo()
     checkAddresses()
     checkResourceLinks()
