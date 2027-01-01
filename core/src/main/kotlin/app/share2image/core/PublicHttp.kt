@@ -55,7 +55,7 @@ internal object PublicHttp {
     private fun readImage(url: URI, kind: Payload, proxy: Proxy?): ByteArray {
         val data = download(coverUri(url.toString()), kind, proxy)
         if (!data.hasHeader(jpegHeader) && !data.hasHeader(pngHeader)) {
-            throw IOException("封面不是受支持的 JPEG 或 PNG 图片。")
+            throw IOException(TextKey.COVER_FORMAT.id)
         }
         return data
     }
@@ -69,14 +69,14 @@ internal object PublicHttp {
         val url = try {
             URI(raw)
         } catch (error: URISyntaxException) {
-            throw IOException("图片地址格式无效。", error)
+            throw IOException(TextKey.IMAGE_URL.id, error)
         }
         val host = url.host?.lowercase().orEmpty()
         val trusted = host == "i.scdn.co" || host == "mosaic.scdn.co" ||
             host.endsWith(".spotifycdn.com") || host == "image.spotify.com"
         if (!trusted || !url.scheme.equals("https", true) || url.rawUserInfo != null ||
             (url.port != -1 && url.port != 443)) {
-            throw IOException("分享页给出的图片地址不在受信任的图片域名内。")
+            throw IOException(TextKey.IMAGE_DOMAIN.id)
         }
         return url
     }
@@ -84,7 +84,7 @@ internal object PublicHttp {
     /** 将网络异常翻译为简明的操作提示。最多跟随两次受控跳转，避免陷入循环。 */
     private fun download(initial: URI, payload: Payload, proxy: Proxy?): ByteArray {
         val start = System.nanoTime()
-        val kind = if (payload.isPage) "分享信息" else "图片"
+        val page = payload.isPage
         var current = initial
         try {
             repeat(3) {
@@ -96,7 +96,7 @@ internal object PublicHttp {
                     if (code in listOf(301, 302, 303, 307, 308)) {
                         current = redirect(initial, current, connection.getHeaderField("Location"), payload.isPage)
                     } else {
-                        if (code != 200) throw httpError(code, kind)
+                        if (code != 200) throw httpError(code, page)
                         val bytes = readBody(connection, payload, start)
                         // 已读完并关闭的响应交给系统复用连接。单曲可能仅读了头部，和错误、跳转一样主动断开。
                         reusable = payload != Payload.TRACK_HEAD
@@ -106,17 +106,17 @@ internal object PublicHttp {
                     if (!reusable) connection.disconnect()
                 }
             }
-            throw IOException("获取$kind 时跳转次数过多。")
+            throw IOException((if (page) TextKey.PAGE_REDIRECTS else TextKey.IMAGE_REDIRECTS).id)
         } catch (error: UnknownHostException) {
-            if (proxy != null) throw IOException("无法解析 HTTP 代理地址，请检查代理设置。", error)
-            throw IOException("无法解析$kind 的服务器地址，请检查网络或 DNS。", error)
+            if (proxy != null) throw IOException(TextKey.PROXY_DNS.id, error)
+            throw IOException((if (page) TextKey.PAGE_DNS else TextKey.IMAGE_DNS).id, error)
         } catch (error: SocketTimeoutException) {
-            throw IOException("获取$kind 超时，请检查网络后重试。", error)
+            throw IOException((if (page) TextKey.PAGE_TIMEOUT else TextKey.IMAGE_TIMEOUT).id, error)
         } catch (error: ConnectException) {
-            if (proxy != null) throw IOException("无法连接 HTTP 代理，请检查地址和端口。", error)
-            throw IOException("无法连接到$kind 服务器，请检查网络后重试。", error)
+            if (proxy != null) throw IOException(TextKey.PROXY_CONNECTION.id, error)
+            throw IOException((if (page) TextKey.PAGE_CONNECT else TextKey.IMAGE_CONNECT).id, error)
         } catch (error: SSLException) {
-            throw IOException("无法验证$kind 服务器的安全连接，请检查系统时间和网络。", error)
+            throw IOException((if (page) TextKey.PAGE_TLS else TextKey.IMAGE_TLS).id, error)
         }
     }
 
@@ -138,26 +138,26 @@ internal object PublicHttp {
 
     /** 分享页跳转必须保持资源种类与 ID 一致，图片跳转也要重新验证域名。 */
     internal fun redirect(initial: URI, current: URI, location: String?, page: Boolean): URI {
-        if (location.isNullOrBlank()) throw IOException("服务器没有提供跳转地址。")
+        if (location.isNullOrBlank()) throw IOException(TextKey.REDIRECT_MISSING.id)
         try {
             val next = current.resolve(location)
             if (!page) return coverUri(next.toString())
             if (next.host != initial.host || next.scheme != initial.scheme ||
                 Spotify.parseUrl(next.toString()).url != Spotify.parseUrl(initial.toString()).url) {
-                throw IOException("分享页发生意外跳转，请确认链接有效。")
+                throw IOException(TextKey.REDIRECT_INVALID.id)
             }
             return next
         } catch (error: IllegalArgumentException) {
-            throw IOException("无法直接访问，请检查分享地址或所在地的可用性。", error)
+            throw IOException(TextKey.REGION_UNAVAILABLE.id, error)
         }
     }
 
     /** 对常见错误给出不同提示。限流时不自动连续重试。 */
-    private fun httpError(status: Int, kind: String): IOException = IOException(when (status) {
-        401, 403, 451 -> "$kind 暂时无法公开访问（HTTP $status）。"
-        404, 410 -> "找不到$kind，请检查分享链接及公开状态（HTTP $status）。"
-        429 -> "请求过于频繁，请稍后重试（HTTP 429）。"
-        else -> "获取$kind 失败（HTTP $status），请稍后重试。"
+    private fun httpError(status: Int, page: Boolean): IOException = IOException(when (status) {
+        401, 403, 451 -> (if (page) TextKey.HTTP_PAGE_PRIVATE else TextKey.HTTP_IMAGE_PRIVATE).withArgument(status)
+        404, 410 -> (if (page) TextKey.HTTP_PAGE_MISSING else TextKey.HTTP_IMAGE_MISSING).withArgument(status)
+        429 -> TextKey.HTTP_LIMIT.id
+        else -> (if (page) TextKey.HTTP_PAGE_ERROR else TextKey.HTTP_IMAGE_ERROR).withArgument(status)
     })
 
     /** 对解压后的数据应用大小限制，不能只相信响应头里的文件大小。 */
@@ -183,7 +183,7 @@ internal object PublicHttp {
             // 最后一次阻塞读取也可能超时或被取消。检查后才能把 EOF 和 </head> 当作成功。
             checkActive(start)
             if (count == -1) break
-            if (count == 0) throw IOException("读取响应时没有收到数据。")
+            if (count == 0) throw IOException(TextKey.RESPONSE_EMPTY.id)
             if (payload == Payload.TRACK_HEAD) {
                 // matched 跨分块保留，避免结束标签刚好分成两次读取时被漏掉。
                 for (index in 0 until minOf(count, remaining)) {
@@ -199,16 +199,16 @@ internal object PublicHttp {
                     }
                 }
             }
-            if (count > remaining) throw IOException("服务器返回的数据过大，已停止读取。")
+            if (count > remaining) throw IOException(TextKey.RESPONSE_SIZE.id)
             output.write(buffer, 0, count)
         }
-        if (output.size() == 0) throw IOException("服务器没有返回内容。")
+        if (output.size() == 0) throw IOException(TextKey.RESPONSE_MISSING.id)
         return output.toByteArray()
     }
 
     /** 同时限制总耗时并响应线程取消，让切歌和关闭窗口不会继续无意义地读取数据。 */
     private fun checkActive(start: Long) {
-        if (Thread.currentThread().isInterrupted) throw InterruptedIOException("已取消读取。")
+        if (Thread.currentThread().isInterrupted) throw InterruptedIOException(TextKey.READ_CANCELLED.id)
         if (System.nanoTime() - start > TOTAL_NS) throw SocketTimeoutException()
     }
 }

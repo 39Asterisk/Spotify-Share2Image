@@ -2,6 +2,7 @@
 
 package app.share2image.android
 
+import app.share2image.core.TextKey
 import android.graphics.Bitmap
 import android.os.Build
 import androidx.activity.compose.BackHandler
@@ -122,11 +123,11 @@ private fun previewFor(editor: EditorModel, request: RenderRequest): Preview = k
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: IllegalArgumentException) {
-            Preview(error = failure.message ?: "请检查分享信息后重试。")
+            Preview(error = failure.message ?: TextKey.SHARE_INVALID.id)
         } catch (_: Exception) {
-            Preview(error = "无法绘制预览，请重新加载。")
+            Preview(error = TextKey.PREVIEW_ERROR.id)
         } catch (_: OutOfMemoryError) {
-            Preview(error = "内存不足，请关闭其他应用后重试。")
+            Preview(error = TextKey.PREVIEW_MEMORY.id)
         }
     }
     preview
@@ -162,7 +163,7 @@ private fun EditorScreen(
         topBar = {
             CenterAlignedTopAppBar(
                 title = {
-                    Text(if (settings) lang["设置"] else "Share2Image",
+                    Text(if (settings) lang[TextKey.SETTINGS] else "Share2Image",
                         style = MaterialTheme.typography.titleLarge, maxLines = 1)
                 },
                 navigationIcon = {
@@ -173,7 +174,7 @@ private fun EditorScreen(
                 actions = {
                     IconButton(onClick = { editor.changeAppearance(if (dark) Appearance.LIGHT else Appearance.DARK) }) {
                         Icon(painterResource(if (dark) R.drawable.ic_light else R.drawable.ic_dark),
-                            if (dark) lang["切换到浅色"] else lang["切换到深色"])
+                            if (dark) lang[TextKey.SWITCH_LIGHT] else lang[TextKey.SWITCH_DARK])
                     }
                 }
             )
@@ -184,13 +185,13 @@ private fun EditorScreen(
                     selected = !settings,
                     onClick = { settings = false },
                     icon = { Icon(painterResource(R.drawable.ic_create), null) },
-                    label = { Text(lang["制作"], style = MaterialTheme.typography.labelMedium) }
+                    label = { Text(lang[TextKey.CREATE], style = MaterialTheme.typography.labelMedium) }
                 )
                 NavigationBarItem(
                     selected = settings,
                     onClick = { focus.clearFocus(); settings = true },
                     icon = { Icon(painterResource(R.drawable.ic_settings), null) },
-                    label = { Text(lang["设置"], style = MaterialTheme.typography.labelMedium) }
+                    label = { Text(lang[TextKey.SETTINGS], style = MaterialTheme.typography.labelMedium) }
                 )
             }
         }
@@ -203,7 +204,7 @@ private fun EditorScreen(
         val ready = preview.bitmap != null && !state.exporting
         if (settings) {
             SettingsPage(area, state.appearance, editor::changeAppearance, editor.proxyAddress, editor::changeProxy,
-                editor::changeLanguage)
+                editor::changeLanguage, editor.autoPaste, editor::changeAutoPaste)
         } else {
             MakePage(
                 area, editScroll, state, preview, ready, editor, onOpenItem,

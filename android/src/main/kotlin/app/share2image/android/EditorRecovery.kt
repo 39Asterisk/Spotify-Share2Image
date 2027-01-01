@@ -1,5 +1,6 @@
 package app.share2image.android
 
+import app.share2image.core.TextKey
 import app.share2image.core.CardLayout
 import app.share2image.core.FIRST_LAUNCH_LINK
 import app.share2image.core.SpotifyLink
@@ -10,8 +11,8 @@ internal fun firstInstallLink(firstInstallTime: Long, lastUpdateTime: Long): Str
     if (firstInstallTime > 0 && firstInstallTime == lastUpdateTime) FIRST_LAUNCH_LINK else null
 
 /** 主题偏好只改变应用界面，分享图片仍使用编辑器中确认的底色。 */
-internal enum class Appearance(val label: String) {
-    SYSTEM("跟随系统"), LIGHT("浅色"), DARK("深色")
+internal enum class Appearance(val label: TextKey) {
+    SYSTEM(TextKey.SYSTEM_DEFAULT), LIGHT(TextKey.LIGHT), DARK(TextKey.DARK)
 }
 
 /** 兼容首次启动、旧枚举值和误存的数字或布尔值。读取时不改写用户偏好。 */
@@ -19,8 +20,8 @@ internal fun appearanceFor(stored: Any?): Appearance =
     Appearance.entries.firstOrNull { it.name == stored } ?: Appearance.SYSTEM
 
 /** 导出范围独立于版式，完整尺寸由共享核心计算，预览、导出和保存校验共用这一份数据。 */
-internal enum class Frame(val label: String, val cardOnly: Boolean) {
-    FULL("带底图", false), CARD("仅卡片", true);
+internal enum class Frame(val label: TextKey, val cardOnly: Boolean) {
+    FULL(TextKey.WITH_BACKGROUND, false), CARD(TextKey.CARD_ONLY, true);
 
     /** 返回当前范围和版式实际生成的像素尺寸。 */
     fun dimensions(layout: CardLayout): String = "${layout.width(cardOnly)} × ${layout.height(cardOnly)}"

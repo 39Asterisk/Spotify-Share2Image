@@ -12,7 +12,7 @@
 
 <p align="center">
   Turn a Spotify track, album, or playlist link into a PNG card.<br>
-  <strong>v1.0.2-Release · Windows 10 / 11 x64 · Android 10+</strong>
+  <strong>v1.0.3-Release · Windows 10 / 11 x64 · Android 10+</strong>
 </p>
 
 <p align="center">
@@ -34,22 +34,28 @@ Paste a public Spotify link to preview a card. Share2Image picks up to six color
 
 ## Downloads
 
-| Platform | v1.0.2 | Installation |
+**New in v1.0.3** — Both apps now have a paste button and optional clipboard detection on startup. Windows settings open in the main window. Returning to the editor keeps your preview, layout, and color.
+
+| Platform | v1.0.3 | Installation |
 | --- | --- | --- |
-| Windows x64 | [Installer (.exe)](https://github.com/39Asterisk/Spotify-Share2Image/releases/download/v1.0.2-release/Spotify-Share2Image_v1.0.2-Release_Windows-x64-Installer.exe) | Run the installer. Keep the PATH option selected to use the `ssti` command from any folder. |
-| Windows x64 | [Portable app (.zip)](https://github.com/39Asterisk/Spotify-Share2Image/releases/download/v1.0.2-release/Spotify-Share2Image_v1.0.2-Release_Windows-x64-Portable.zip) | Extract the entire archive into a new folder. Open `Share2Image/Share2Image.exe` and keep the DLLs and subfolders together. |
-| Android 10+ | [Universal APK](https://github.com/39Asterisk/Spotify-Share2Image/releases/download/v1.0.2-release/Spotify-Share2Image_v1.0.2-Release_Android-Universal.apk) | Install the signed APK (version code 7). |
-| Source | [Source archive (.zip)](https://github.com/39Asterisk/Spotify-Share2Image/releases/download/v1.0.2-release/Spotify-Share2Image_v1.0.2-Release_Source.zip) | Matches the [v1.0.2-release tag](https://github.com/39Asterisk/Spotify-Share2Image/tree/v1.0.2-release). |
+| Windows x64 | [Installer (.exe)](https://github.com/39Asterisk/Spotify-Share2Image/releases/download/v1.0.3-release/Spotify-Share2Image_v1.0.3-Release_Windows-x64-Installer.exe) | Run the installer. Keep the PATH option selected to use the `ssti` command from any folder. |
+| Windows x64 | [Portable app (.zip)](https://github.com/39Asterisk/Spotify-Share2Image/releases/download/v1.0.3-release/Spotify-Share2Image_v1.0.3-Release_Windows-x64-Portable.zip) | Extract the entire archive into a new folder. Open `Share2Image/Share2Image.exe` and keep the DLLs and subfolders together. |
+| Android 10+ | [Universal APK](https://github.com/39Asterisk/Spotify-Share2Image/releases/download/v1.0.3-release/Spotify-Share2Image_v1.0.3-Release_Android-Universal.apk) | Install the signed APK (version code 8). |
+| Source | [Source archive (.zip)](https://github.com/39Asterisk/Spotify-Share2Image/releases/download/v1.0.3-release/Spotify-Share2Image_v1.0.3-Release_Source.zip) | Matches the [v1.0.3-release tag](https://github.com/39Asterisk/Spotify-Share2Image/tree/v1.0.3-release). |
 
-Verify the four downloads with [SHA256SUMS.txt](https://github.com/39Asterisk/Spotify-Share2Image/releases/download/v1.0.2-release/SHA256SUMS.txt). Both Windows packages include Java 21 and Windows App Runtime 1.8.12 x64. The Windows executables are unsigned. The desktop editor requires native title bar customization support.
+Verify the four downloads with [SHA256SUMS.txt](https://github.com/39Asterisk/Spotify-Share2Image/releases/download/v1.0.3-release/SHA256SUMS.txt). Both Windows packages include Java 21 and Windows App Runtime 1.8.12 x64. The Windows executables are unsigned. The desktop editor requires native title bar customization support.
 
-**Upgrading from Android Beta 3 or earlier?** Save anything you need first. Those builds used a debug certificate, so uninstall the old app before installing the release APK. Uninstalling clears private app data, including appearance settings. Users of v1.0.0 and v1.0.1 stable can install this update directly.
+**Upgrading from Android Beta 3 or earlier?** Save anything you need first. Those builds used a debug certificate, so uninstall the old app before installing the release APK. Uninstalling clears private app data, including appearance settings. Users of v1.0.0, v1.0.1, and v1.0.2 stable can install this update directly.
 
 ## Quick start
 
-**Switch to English.** The app starts in Simplified Chinese. On Windows, click the gear beside the minimize button. On Android, tap **设置** in the bottom bar. Under **语言**, choose **English**. Click **Save** on Windows. Android applies the change immediately.
+**Switch to English.** The app starts in Simplified Chinese. On Windows, click the gear beside the minimize button. On Android, tap **设置** in the bottom bar. Under **语言**, choose **English**. Both platforms apply the change immediately. On Windows, use the back arrow or press Esc to return to the editor. Switches save automatically. Only the HTTP proxy requires **Save**.
 
-Each device remembers your choice. Switching languages keeps your current link, layout, and color. Playlist credits follow the interface language. Titles and artist names keep their original spelling.
+**Paste or clear a link.** Use the clipboard icon at the end of an empty link field to paste. Once the field contains text, use the × in the same spot to clear it.
+
+**Auto-paste on startup** is off by default. When enabled, the app checks the clipboard once at launch and loads a preview only if it finds a single valid Spotify link. Android gives priority to restored edits and incoming shares. Switching back from another app does not trigger another clipboard read.
+
+Each device remembers your language choice. Switching languages keeps your current link, layout, and color. Playlist credits follow the interface language. Titles and artist names keep their original spelling.
 
 ### Windows
 
@@ -57,7 +63,7 @@ Each device remembers your choice. Switching languages keeps your current link, 
 2. For a playlist, choose **Track list** or **Cover card**. Select **With background** or **Card only** and check the preview.
 3. Click **Copy to clipboard** and press **Ctrl+V** in an app that accepts images. To save a file, click **Save as PNG** and choose a folder. If a filename already exists, Share2Image adds `-2`, `-3`, and so on.
 
-The first desktop launch loads a sample track, *千本桜*. Click **Clear** to replace it. The installer and portable app share this first-run setting for each Windows user.
+The first desktop launch loads a sample track, *千本桜*. Click **×** to clear it. The installer and portable app share this first-run setting for each Windows user.
 
 ### Android
 
@@ -91,7 +97,7 @@ ssti --cover https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M
 Each command writes one PNG to the current folder and prints its full path. Filenames follow the patterns `<ID>.song.png`, `<ID>.album.png`, and `<ID>.playlist.png`.
 
 - **Playlist layout** — Use `--list` (default) or `--cover` before the URL. For tracks and albums, use `ssti URL`.
-- **Card only** — In the desktop editor, open **Settings → Command line**, select **Export card only**, and click **Save**. This preference applies to future CLI commands.
+- **Card only** — In the desktop editor, open **Settings → Command line** and turn on **Export card only**. This preference applies to future CLI commands.
 - **Query strings** — Quote URLs containing `&` or remove the query string starting at `?`.
 - **Exit codes** — `0` means success, `1` indicates a loading, rendering, configuration, or file error, and `2` indicates invalid arguments or a bad link. Errors and layout fallback notices go to stderr.
 
@@ -135,6 +141,7 @@ Maintainers configure the [Android signing environment](docs/implementation.md#�
 
 | Release | App version | Guide | Original build | Highlights |
 | --- | --- | --- | --- | --- |
+| [v1.0.3-Release](https://github.com/39Asterisk/Spotify-Share2Image/releases/tag/v1.0.3-release) | `1.0.3-Release` | [Guide (Chinese)](https://github.com/39Asterisk/Spotify-Share2Image/blob/v1.0.3-release/README.md) | [v1.0.3-release](https://github.com/39Asterisk/Spotify-Share2Image/tree/v1.0.3-release) | Paste and optional auto-paste on both platforms, in-window settings on Windows |
 | [v1.0.2-Release](https://github.com/39Asterisk/Spotify-Share2Image/releases/tag/v1.0.2-release) | `1.0.2-Release` | [Guide (Chinese)](https://github.com/39Asterisk/Spotify-Share2Image/blob/v1.0.2-release/README.md) | [v1.0.2-release](https://github.com/39Asterisk/Spotify-Share2Image/tree/v1.0.2-release) | English and Simplified Chinese on both platforms, clipboard export on Windows |
 | [v1.0.1-Release](https://github.com/39Asterisk/Spotify-Share2Image/releases/tag/v1.0.1-release) | `1.0.1-Release` | [Guide (Chinese)](https://github.com/39Asterisk/Spotify-Share2Image/blob/v1.0.1-release/README.md) | [v1.0.1-release](https://github.com/39Asterisk/Spotify-Share2Image/tree/v1.0.1-release) | HTTP proxy support on both platforms |
 | [v1.0.0-Release](https://github.com/39Asterisk/Spotify-Share2Image/releases/tag/v1.0.0-release) | `1.0.0-Release` | [Guide (Chinese)](https://github.com/39Asterisk/Spotify-Share2Image/blob/v1.0.0-release/README.md) | [v1.0.0-release](https://github.com/39Asterisk/Spotify-Share2Image/tree/v1.0.0-release) | Automated Android release signing and an accessible label for Export PNG |

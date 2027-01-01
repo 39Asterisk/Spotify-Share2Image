@@ -2,7 +2,10 @@
 
 package app.share2image.android
 
-import app.share2image.core.UiLanguage
+import app.share2image.core.TextKey
+import android.content.ClipboardManager
+import android.content.Context
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.*
@@ -23,6 +26,13 @@ import androidx.compose.ui.unit.dp
 import app.share2image.core.CardLayout
 import app.share2image.core.SpotifyLink
 
+/** 仅获取剪贴板的文字或网址，不打开其他应用提供的文件。 */
+internal fun Context.clipboardText(): String? = runCatching {
+    val clip = getSystemService(ClipboardManager::class.java)?.primaryClip
+    val item = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)
+    (item?.text ?: item?.uri)?.toString()
+}.getOrNull()
+
 /** 制作页依次显示输入、预览、歌单版式、范围和导出。输入框与系统分享共用一套链接解析逻辑。 */
 @Composable
 internal fun MakePage(
@@ -38,6 +48,7 @@ internal fun MakePage(
 ) {
     val lang = LocalLanguage.current
     val focus = LocalFocusManager.current
+    val context = LocalContext.current
     Column(
         modifier.verticalScroll(scrolling).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -50,12 +61,18 @@ internal fun MakePage(
             textStyle = MaterialTheme.typography.bodyLarge,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
-            label = { Text(lang["Spotify 分享链接"], style = MaterialTheme.typography.bodyMedium) },
+            label = { Text(lang[TextKey.SPOTIFY_LINK], style = MaterialTheme.typography.bodyMedium) },
             leadingIcon = { Icon(painterResource(R.drawable.ic_link), null) },
             trailingIcon = {
                 if (state.link.isNotEmpty()) {
                     IconButton(onClick = { editor.changeLink("") }) {
-                        Icon(painterResource(R.drawable.ic_clear), lang["清空链接"])
+                        Icon(painterResource(R.drawable.ic_clear), lang[TextKey.LINK_CLEAR])
+                    }
+                } else {
+                    IconButton(onClick = {
+                        context.clipboardText()?.trim()?.takeIf { it.isNotEmpty() }?.let(editor::changeLink)
+                    }) {
+                        Icon(painterResource(R.drawable.ic_paste), lang[TextKey.LINK_PASTE])
                     }
                 }
             },
@@ -66,7 +83,7 @@ internal fun MakePage(
         // 歌曲和专辑无需额外选择。两个歌单版式复用同一份封面与曲目信息。
         if (state.resource is SpotifyLink.Playlist) {
             val missingRows = state.item?.tracks?.isEmpty() == true
-            Text(lang["导出版式"], style = MaterialTheme.typography.titleSmall)
+            Text(lang[TextKey.LAYOUT], style = MaterialTheme.typography.titleSmall)
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                 val layouts = listOf(CardLayout.LIST, CardLayout.COVER)
                 layouts.forEachIndexed { i, layout ->
@@ -83,10 +100,10 @@ internal fun MakePage(
                 }
             }
             if (missingRows) {
-                Text(lang["未获取到可展示的曲目，已使用封面卡片。"], style = MaterialTheme.typography.bodySmall,
+                Text(lang[TextKey.FALLBACK_MOBILE], style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Text(lang["导出范围"], style = MaterialTheme.typography.titleSmall)
+            Text(lang[TextKey.EXPORT_AREA], style = MaterialTheme.typography.titleSmall)
         }
 
         // 「仅卡片」不需要底图。切换范围只重新绘制，不重新发起网络请求。
@@ -133,7 +150,7 @@ private fun PreviewCard(state: EditorState, preview: Preview, onOpenItem: (Decod
                 TextButton(onClick = { onOpenItem(item) }) {
                     Icon(painterResource(R.drawable.ic_link), null, Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text(lang["在 Spotify 打开"], style = MaterialTheme.typography.labelLarge)
+                    Text(lang[TextKey.OPEN_SPOTIFY], style = MaterialTheme.typography.labelLarge)
                 }
             } else {
                 Column(
@@ -145,10 +162,9 @@ private fun PreviewCard(state: EditorState, preview: Preview, onOpenItem: (Decod
                         busy -> {
                             LinearProgressIndicator(Modifier.fillMaxWidth())
                             val action = when {
-                                state.fetching -> if (lang == UiLanguage.ENGLISH) "Loading details and cover…"
-                                    else "正在加载${state.resource?.label.orEmpty()}与封面…"
-                                state.extracting -> lang["正在从封面取色…"]
-                                else -> lang["正在生成分享图…"]
+                                state.fetching -> lang.format(TextKey.FETCHING_COVER, state.resource?.let { lang[it.label] }.orEmpty())
+                                state.extracting -> lang[TextKey.PICKING_COLORS]
+                                else -> lang[TextKey.DRAWING]
                             }
                             Text(action, style = MaterialTheme.typography.bodyMedium)
                         }
@@ -157,15 +173,15 @@ private fun PreviewCard(state: EditorState, preview: Preview, onOpenItem: (Decod
                                 color = MaterialTheme.colorScheme.error)
                             if (state.resource != null) {
                                 FilledTonalButton(onClick = onRetry) {
-                                    Text(lang["重试"], style = MaterialTheme.typography.labelLarge)
+                                    Text(lang[TextKey.RETRY], style = MaterialTheme.typography.labelLarge)
                                 }
                             }
                         }
                         else -> {
                             Icon(painterResource(R.drawable.ic_create), null, Modifier.size(48.dp),
                                 tint = MaterialTheme.colorScheme.primary)
-                            Text(lang["粘贴歌曲、专辑或歌单链接"], style = MaterialTheme.typography.titleMedium)
-                            Text(lang["也可以从 Spotify 分享到本应用"], style = MaterialTheme.typography.bodyMedium,
+                            Text(lang[TextKey.LINK_HINT], style = MaterialTheme.typography.titleMedium)
+                            Text(lang[TextKey.SHARE_HINT], style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
@@ -191,15 +207,15 @@ private fun EditorActions(state: EditorState, ready: Boolean, onColors: () -> Un
                     ColorDot(picked, Modifier.size(20.dp))
                     Spacer(Modifier.width(8.dp))
                 }
-                Text(if (state.appliedIndex == 0) lang["自动取色"] else lang["自选底色"],
+                Text(if (state.appliedIndex == 0) lang[TextKey.AUTO_COLOR] else lang[TextKey.CUSTOM_COLOR],
                     style = MaterialTheme.typography.labelLarge)
                 Icon(painterResource(R.drawable.ic_expand), null, Modifier.size(18.dp))
             }
         } else {
-            Text(lang["无底图 · 保留圆角"], modifier = Modifier.padding(vertical = 14.dp),
+            Text(lang[TextKey.ROUNDED_CARD], modifier = Modifier.padding(vertical = 14.dp),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        val exportLabel = if (state.exporting) lang["正在导出…"] else lang["导出 PNG"]
+        val exportLabel = if (state.exporting) lang[TextKey.EXPORTING] else lang[TextKey.EXPORT_PNG]
         if (ready) {
             // Material 3 1.4.0 会清除扩展悬浮按钮的文字语义，由图标提供一次读屏名称。
             ExtendedFloatingActionButton(

@@ -31,7 +31,7 @@ internal class AlbumLoader(private val source: CollectionSource) : SpotifyLoader
         val page = SharePage(source.readCollection(link), link)
         val artist = page.document.selectFirst("h1")?.nextElementSibling()?.artists().orEmpty()
             .ifBlank { page.artistFromTags() }
-        if (artist.isBlank() || artist.length > 1024) throw IOException("分享页缺少可用的专辑艺人。")
+        if (artist.isBlank() || artist.length > 1024) throw IOException(TextKey.ALBUM_ARTIST.id)
         return ShareItem(link, page.title, artist, source.readCover(page.coverUrl))
     }
 }
@@ -52,7 +52,8 @@ internal class PlaylistLoader(
             .ifBlank { page.first("author", "music:creator_description") }
         // 用户自定义的歌单描述可以是任意文字，不能直接拿来当创建者昵称。
         val hasOwner = name.isNotBlank() && name.length <= 1000
-        val subtitle = if (hasOwner) "$name 创建的歌单" else "Spotify 歌单"
+        val subtitle = if (hasOwner) UiLanguage.CHINESE.format(TextKey.PLAYLIST_OWNER, name)
+            else UiLanguage.CHINESE[TextKey.PLAYLIST_DEFAULT]
         val rows = rows(page)
         val avatar = if (hasOwner && rows.isNotEmpty()) owner?.thumbnail() else null
         val urls = if (includeThumbnails) (rows.mapNotNull { it.image } + listOfNotNull(avatar)).toSet() else emptySet()
@@ -104,7 +105,7 @@ internal class PlaylistLoader(
 
     /** 让小图与主封面同时下载。主图仍在调用线程读取，不会因小图排队而延迟，也能直接传回错误。 */
     private fun loadPictures(coverUrl: URI, urls: Set<URI>): Pair<ByteArray, Map<URI, ByteArray?>> {
-        if (Thread.currentThread().isInterrupted) throw InterruptedIOException("已取消读取歌单。")
+        if (Thread.currentThread().isInterrupted) throw InterruptedIOException(TextKey.PLAYLIST_CANCELLED.id)
         if (urls.isEmpty()) return source.readCover(coverUrl) to emptyMap()
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(12)
         val jobs = (urls - coverUrl).associateWith { url ->
@@ -134,7 +135,7 @@ internal class PlaylistLoader(
             return cover to pictures
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
-            throw InterruptedIOException("已取消读取歌单。")
+            throw InterruptedIOException(TextKey.PLAYLIST_CANCELLED.id)
         } finally {
             // 主图失败、用户换歌或小图超时后，不再为旧歌单占用下载线程。
             jobs.values.forEach { it.cancel(true) }

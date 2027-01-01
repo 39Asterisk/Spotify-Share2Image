@@ -53,3 +53,5 @@ tasks.test {
     systemProperty 'java.awt.headless', 'true'
     systemProperty 'preview.folder', layout.buildDirectory.dir('screens').get().asFile.absolutePath
 }
+
+apply from: '../core/translations.gradle'

@@ -1,218 +1,42 @@
 package app.share2image.core
 
-/** 只翻译应用文案，曲名、作者、链接和文件名原样显示。 */
+import java.util.Properties
+
 internal enum class UiLanguage(val tag: String, val nativeName: String) {
     CHINESE("zh-CN", "简体中文"), ENGLISH("en", "English");
 
     companion object {
-        /** 旧设置没有语言记录或值未知时沿用简体中文。 */
+        /** 旧配置没有语言记录或值未知时使用简体中文。 */
         fun from(tag: String?) = entries.firstOrNull { it.tag == tag } ?: CHINESE
+        private val keys = TextKey.entries.associateBy { it.id }
     }
 
-    /** 用简体中文文案查找当前界面语言的对应文本。 */
-    operator fun get(text: String): String = if (this == ENGLISH) english[text] ?: text else text
+    private val strings by lazy {
+        val path = "/i18n/$tag.properties"
+        val file = checkNotNull(UiLanguage::class.java.getResourceAsStream(path)) { "Missing $path" }
+        file.bufferedReader(Charsets.UTF_8).use { reader -> Properties().apply { load(reader) } }
+    }
 
-    /** 仅替换应用为歌单生成的署名，保留创建者名称。 */
+    /** 从当前语言的资源中读取指定文案。 */
+    operator fun get(key: TextKey): String = checkNotNull(strings.getProperty(key.name)) {
+        "Missing $tag/$key"
+    }
+
+    /** 只替换模板占位符，保留参数中的特殊字符。 */
+    fun format(key: TextKey, value: String): String = this[key].replace("{0}", value)
+
+    /** 兼容共享模型中的默认署名，只替换应用生成的部分，保留创建者原名。 */
     fun subtitle(link: SpotifyLink, value: String): String {
-        if (this != ENGLISH || link !is SpotifyLink.Playlist) return value
-        return when {
-            value == "Spotify 歌单" -> "Spotify playlist"
-            value.endsWith(" 创建的歌单") -> "Playlist by ${value.removeSuffix(" 创建的歌单")}"
-            else -> value
-        }
+        if (this == CHINESE || link !is SpotifyLink.Playlist) return value
+        if (value == CHINESE[TextKey.PLAYLIST_DEFAULT]) return this[TextKey.PLAYLIST_DEFAULT]
+        val (prefix, suffix) = CHINESE[TextKey.PLAYLIST_OWNER].split("{0}")
+        if (!value.startsWith(prefix) || !value.endsWith(suffix)) return value
+        return format(TextKey.PLAYLIST_OWNER, value.removeSurrounding(prefix, suffix))
     }
 
-    /** 显示时翻译状态和错误，切换语言后已有提示也会更新。 */
+    /** 应用消息按键延迟翻译，外部异常保留原始诊断信息。 */
     fun message(text: String): String {
-        if (this == CHINESE || text in english) return this[text]
-        if (text.startsWith("命令行设置")) return "Invalid settings file. Check the file and save settings again."
-        val status = Regex("HTTP [0-9]{3}").find(text)?.value
-        if (status != null) return when (status) {
-            "HTTP 429" -> "Too many requests (HTTP 429). Try again later."
-            "HTTP 404", "HTTP 410" -> "Content not found ($status). Check the link and visibility."
-            else -> "Unable to load content ($status). Check availability and try again."
-        }
-        return if (text.any { it in '一'..'龥' }) "Operation failed. Please try again." else text
+        val key = keys[text.substringBefore(':')] ?: return text
+        return format(key, text.substringAfter(':', ""))
     }
 }
-
-private val english = mapOf(
-    "设置" to "Settings",
-    "语言" to "Language",
-    "外观" to "Appearance",
-    "跟随系统" to "System default",
-    "浅色" to "Light",
-    "深色" to "Dark",
-    "切换到浅色" to "Switch to light mode",
-    "切换到深色" to "Switch to dark mode",
-    "制作" to "Create",
-    "网络" to "Network",
-    "导出" to "Export",
-    "图片格式" to "Image format",
-    "保存位置" to "Save location",
-    "关于 Share2Image" to "About Share2Image",
-    "GitHub 仓库" to "GitHub",
-    "作者" to "Author",
-    "开源协议" to "License",
-    "版本" to "Version",
-    "HTTP 代理" to "HTTP proxy",
-    "地址和端口" to "Address and port",
-    "留空跟随系统。保存后从下一次加载开始生效。" to "Leave blank to use system settings. Changes apply on the next load.",
-    "留空跟随系统。保存后对编辑器和 ssti 的下一次加载生效。" to "Leave blank to use system settings. Changes apply the next time the editor or ssti loads a link.",
-    "命令行" to "Command line",
-    "仅导出卡片" to "Export card only",
-    "只影响之后执行的 ssti 命令，当前编辑器的导出范围保持不变。" to "Applies only to future ssti commands. Your editor settings stay the same.",
-    "保存" to "Save",
-    "取消" to "Cancel",
-    "确定" to "Apply",
-    "分享链接" to "Share link",
-    "Spotify 分享链接" to "Spotify share link",
-    "粘贴 Spotify 歌曲、专辑或歌单链接" to "Paste a Spotify track, album or playlist link",
-    "粘贴歌曲、专辑或歌单链接" to "Paste a track, album or playlist link",
-    "也可以从 Spotify 分享到本应用" to "You can also share directly from Spotify",
-    "清空" to "Clear",
-    "清空链接" to "Clear link",
-    "重试" to "Retry",
-    "歌曲" to "Track",
-    "专辑" to "Album",
-    "歌单" to "Playlist",
-    "导出版式" to "Layout",
-    "封面卡片" to "Cover card",
-    "曲目列表" to "Track list",
-    "未能获取歌单曲目，已切换为封面卡片。" to "Tracks unavailable. Using the cover card.",
-    "未获取到可展示的曲目，已使用封面卡片。" to "Tracks unavailable. Using the cover card.",
-    "导出范围" to "Export area",
-    "带底图" to "With background",
-    "仅卡片" to "Card only",
-    "保留内卡和圆角，移除四周底图。" to "Keep the rounded card without the background.",
-    "在 Spotify 打开" to "Open in Spotify",
-    "封面取色" to "Cover colors",
-    "自动 · " to "Auto · ",
-    "获取封面后自动推荐底色" to "Colors will appear when the cover loads.",
-    "首个色块为自动推荐色" to "First color is recommended",
-    "恢复自动" to "Reset",
-    "底图颜色" to "Background color",
-    "自动推荐" to "Recommended",
-    "当前选择" to "Selected",
-    "自动取色" to "Auto color",
-    "自动推荐色，" to "Recommended color, ",
-    "候选色，" to "Color option, ",
-    "自选底色" to "Custom color",
-    "无底图 · 保留圆角" to "Card only · Rounded corners",
-    "正在从封面取色…" to "Picking colors…",
-    "正在生成分享图…" to "Creating image…",
-    "正在导出…" to "Exporting…",
-    "导出 PNG" to "Export PNG",
-    "保存到相册" to "Save to gallery",
-    "分享图片" to "Share image",
-    "Spotify 分享图" to "Spotify image",
-    "正在保存…" to "Saving…",
-    "另存为PNG" to "Save as PNG",
-    "正在复制…" to "Copying…",
-    "导出至剪贴板" to "Copy to clipboard",
-    "选择 PNG 输出文件夹" to "Choose a folder for the PNG",
-    "保存到这里" to "Save here",
-    "请仅导出你有权使用的内容" to "Only export content you have permission to use.",
-    "图片已复制到剪贴板" to "Image copied to clipboard",
-    "打开输出目录" to "Open folder",
-    "分享封面" to "Cover art",
-    "还未选择分享内容" to "Nothing selected",
-    "粘贴链接以自动识别" to "Paste a link to get started",
-    "预览" to "Preview",
-    "粘贴分享链接后在这里预览" to "Paste a share link to preview it here",
-    "等待有效的分享信息" to "Waiting for a valid link",
-    "仅卡片 · 透明圆角" to "Card only · Transparent corners",
-    "带底图 · 1:1" to "With background · 1:1",
-    "带底图 · 9:16" to "With background · 9:16",
-    "已保存到相册的 Share2Image 文件夹" to "Saved to the Share2Image folder in your gallery",
-    "写入 PNG 失败，请检查手机存储空间后重试。" to "Could not save PNG. Check available storage and try again.",
-    "暂时没有足够内存导出，请稍后重试。" to "Not enough memory to export. Try again later.",
-    "手机上没有能处理此操作的应用。" to "No app can handle this action.",
-    "系统没有允许此次操作，请稍后重试。" to "The system blocked this action. Try again later.",
-    "无法打开链接，请检查系统默认浏览器。" to "Could not open the link. Check your default browser.",
-    "无法打开链接，请检查是否已启用浏览器。" to "Could not open the link. Check that a browser is enabled.",
-    "无法将图片复制到剪贴板，请重试。" to "Could not copy the image. Try again.",
-    "无法打开目标，请检查 Windows 默认应用。" to "Could not open the destination. Check your default Windows apps.",
-    "请输入 HTTP 代理地址和端口" to "Enter an HTTP proxy address and port",
-    "代理端口必须是 1 到 65535 之间的整数" to "Enter a port number between 1 and 65535",
-    "未收到 Spotify 链接，请重新分享或粘贴网址。" to "No Spotify link received. Share again or paste a link.",
-    "地址过长，请粘贴单条 Spotify 链接。" to "Link too long. Paste a single Spotify link.",
-    "请检查 Spotify 链接。" to "Check your Spotify link.",
-    "分享内容过长，请只粘贴一条 Spotify 链接。" to "Input too long. Paste a single Spotify link.",
-    "请输入以 https://open.spotify.com/ 开头的链接。" to "Enter a link starting with https://open.spotify.com/",
-    "请粘贴完整的 Spotify 链接。" to "Paste a complete Spotify link.",
-    "一次只能处理一条分享链接。" to "Paste one link at a time.",
-    "Spotify 链接过长，请重新复制。" to "Link too long. Copy the Spotify link again.",
-    "请使用完整的 Spotify HTTPS 链接。" to "Use a complete Spotify HTTPS link.",
-    "链接中有无法识别的字符，请重新复制。" to "Invalid characters in the link. Copy it again.",
-    "请使用 open.spotify.com 的分享链接。" to "Use a share link from open.spotify.com.",
-    "无法识别分享路径，请复制完整的 Spotify 链接。" to "Unknown path. Copy the complete Spotify link.",
-    "不支持此类 Spotify 链接。" to "Unsupported Spotify link type.",
-    "需要完整的 22 位 Spotify 资源 ID。" to "A complete 22-character Spotify ID is required.",
-    "返回的内容与链接不匹配，请重新加载。" to "Content does not match the link. Reload to try again.",
-    "返回的内容与输入链接不一致。" to "Content does not match the link.",
-    "加载失败，请检查网络后重试。" to "Could not load. Check your connection and try again.",
-    "分享内容或封面暂时无法加载，请重试。" to "Could not load the content or cover. Try again.",
-    "暂时没有足够内存读取封面，请稍后重试。" to "Not enough memory to load the cover. Try again later.",
-    "无法提取底色，可以重试或选择「仅卡片」。" to "Could not pick colors. Retry or select Card only.",
-    "请检查分享信息后重试。" to "Check the shared content and try again.",
-    "无法绘制预览，请重新加载。" to "Could not draw the preview. Reload to try again.",
-    "内存不足，请关闭其他应用后重试。" to "Low memory. Close other apps and try again.",
-    "无法解析 HTTP 代理地址，请检查代理设置。" to "Cannot resolve the HTTP proxy. Check proxy settings.",
-    "无法连接 HTTP 代理，请检查地址和端口。" to "Cannot connect to the HTTP proxy. Check the address and port.",
-    "没有读写权限，请检查文件夹权限或更换目录。" to "Access denied. Check permissions or choose another folder.",
-    "找不到指定的文件或目录，请重新选择。" to "File or folder not found. Choose another location.",
-    "同名图片过多，请换一个输出目录。" to "Too many files with the same name. Choose another folder.",
-    "当前目录不支持安全替换设置文件，原设置已保留。" to "Cannot replace settings safely. Previous settings were kept.",
-    "HTTP 代理设置无效，请在设置中重新保存。" to "Invalid HTTP proxy. Save your settings again.",
-    "标题或作者名称过长，当前版式放不下完整文字。" to "The title or artist name is too long for this layout.",
-    "标题或署名过长，无法完整放入卡片。" to "The title or credits are too long for the card.",
-    "当前系统缺少显示标题或署名所需的字体。" to "Fonts required for the title or credits are missing.",
-    "无法直接访问，请检查分享地址或所在地的可用性。" to "Check the link and availability in your region.",
-    "分享页没有提供封面。" to "No cover art found.",
-    "封面尺寸无效或超过 4096 像素。" to "Invalid cover dimensions or size exceeds 4096 pixels.",
-    "封面不是受支持的 JPEG 或 PNG 图片。" to "The cover must be a supported JPEG or PNG.",
-    "无法确认分享页的内容，请检查资源是否公开。" to "Could not verify the content. Check that it is public.",
-    "分享页与链接不匹配，请确认资源已公开。" to "The page does not match the link. Check that it is public.",
-    "缺少标题或作者信息。" to "Missing title or artist.",
-    "分享信息超出可处理长度。" to "The shared content is too long.",
-    "封面文件无效或体积过大。" to "The cover file is invalid or too large.",
-    "原始封面尺寸超出安全范围。" to "The cover dimensions are too large.",
-    "封面完全透明，无法生成分享卡。" to "The cover is fully transparent.",
-    "底图状态与导出范围不匹配。" to "Background and export area do not match.",
-    "没有可展示的歌单曲目，请选择封面卡片。" to "No tracks available. Select Cover card.",
-    "无法读取应用内置标识。" to "Could not load the built-in logo.",
-    "当前封面没有这个颜色，请重新选择。" to "Choose a color from the current cover.",
-    "无法编码 PNG 图片。" to "Could not encode the PNG.",
-    "无法分配绘图内存。" to "Not enough memory to draw the card.",
-    "无法识别封面，请重试。" to "Could not decode the cover. Try again.",
-    "无法读取封面像素。" to "Could not read the cover pixels.",
-    "图片完全透明。" to "The image is fully transparent.",
-    "封面取色失败。" to "Could not extract cover colors.",
-    "缺少标识资源，请重新安装完整的 Share2Image。" to "Missing logo. Reinstall Share2Image.",
-    "缺少标题或署名，无法生成卡片。" to "Missing title or credits.",
-    "标题或署名过长，无法放入卡片。" to "The title or credits are too long for the card.",
-    "分享页缺少可用的专辑艺人。" to "Album artist unavailable.",
-    "分享页缺少可用的歌曲艺人。" to "Track artist unavailable.",
-    "取色需要有效的封面缩略图。" to "A valid cover thumbnail is required.",
-    "封面中没有可见像素。" to "The cover has no visible pixels.",
-    "图片地址格式无效。" to "Invalid image URL.",
-    "分享页给出的图片地址不在受信任的图片域名内。" to "The image URL uses an untrusted domain.",
-    "服务器没有提供跳转地址。" to "The server did not provide a redirect URL.",
-    "分享页发生意外跳转，请确认链接有效。" to "Unexpected redirect. Check the share link.",
-    "读取响应时没有收到数据。" to "No data received.",
-    "服务器返回的数据过大，已停止读取。" to "The server response was too large.",
-    "服务器没有返回内容。" to "Empty server response.",
-    "缺少可用的名称，请检查分享链接和公开状态。" to "Missing title. Check the link and visibility.",
-    "分享页没有有效的资源地址。" to "The page has no valid resource URL.",
-    "获取分享信息 时跳转次数过多。" to "Too many redirects while loading the share page.",
-    "获取图片 时跳转次数过多。" to "Too many redirects while loading the image.",
-    "无法解析分享信息 的服务器地址，请检查网络或 DNS。" to "Cannot resolve the share page server. Check your network or DNS.",
-    "无法解析图片 的服务器地址，请检查网络或 DNS。" to "Cannot resolve the image server. Check your network or DNS.",
-    "获取分享信息 超时，请检查网络后重试。" to "Loading the share page timed out. Check your connection and try again.",
-    "获取图片 超时，请检查网络后重试。" to "Loading the image timed out. Check your connection and try again.",
-    "无法连接到分享信息 服务器，请检查网络后重试。" to "Cannot connect to the share page server. Check your connection.",
-    "无法连接到图片 服务器，请检查网络后重试。" to "Cannot connect to the image server. Check your connection.",
-    "无法验证分享信息 服务器的安全连接，请检查系统时间和网络。" to "Cannot verify the share page server. Check your clock and connection.",
-    "无法验证图片 服务器的安全连接，请检查系统时间和网络。" to "Cannot verify the image server. Check your clock and connection.",
-)

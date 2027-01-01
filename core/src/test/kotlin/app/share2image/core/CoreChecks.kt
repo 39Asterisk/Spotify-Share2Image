@@ -33,10 +33,10 @@ private fun checkProjectInfo() {
     val tag = ProjectInfo.TAG
     val numeric = checkReleaseVersion(ProjectInfo.RELEASE_NAME, tag)
     check(ProjectInfo.links == listOf(
-        ProjectLink("GitHub 仓库", repo, home),
-        ProjectLink("作者", "39Asterisk", "https://github.com/39Asterisk"),
-        ProjectLink("开源协议", "AGPL-3.0", "$home/blob/$tag/LICENSE"),
-        ProjectLink("版本", ProjectInfo.RELEASE_NAME, "$home/releases/tag/$tag")
+        ProjectLink(TextKey.REPOSITORY, repo, home),
+        ProjectLink(TextKey.AUTHOR, "39Asterisk", "https://github.com/39Asterisk"),
+        ProjectLink(TextKey.LICENSE, "AGPL-3.0", "$home/blob/$tag/LICENSE"),
+        ProjectLink(TextKey.VERSION, ProjectInfo.RELEASE_NAME, "$home/releases/tag/$tag")
     ))
     if (System.getenv("GITHUB_REF_TYPE") == "tag") {
         check(System.getenv("GITHUB_REF_NAME") == tag) { "设置中的版本与 GitHub 标签不一致。" }
@@ -242,7 +242,7 @@ private fun checkOnline() {
     check(playlist.defaultLayout == CardLayout.LIST && playlist.tracks.size in 1..4)
     for (item in listOf(album, playlist)) {
         check(ImageIO.read(item.cover.inputStream()) != null)
-        println("真实${item.link.label}通过：${item.title} / ${item.subtitle}")
+        println("真实${UiLanguage.CHINESE[item.link.label]}通过：${item.title} / ${item.subtitle}")
     }
 }
 
@@ -274,8 +274,23 @@ private fun checkProxy() {
     }
 }
 
+/** 检查运行时资源加载、动态参数和两种语言的提示。 */
+private fun checkTranslations() {
+    for (language in UiLanguage.entries) {
+        for (key in TextKey.entries) check(language[key].isNotBlank()) { "$language/$key" }
+    }
+    val error = TextKey.HTTP_PAGE_MISSING.withArgument(404)
+    check(UiLanguage.CHINESE.message(error).contains("找不到分享信息"))
+    check(UiLanguage.ENGLISH.message(error).contains("HTTP 404"))
+    check(UiLanguage.ENGLISH.message(TextKey.SETTINGS_DIRECTORY.withArgument("D:/音乐")) ==
+        "The settings path is a directory. Check D:/音乐.")
+    check(UiLanguage.ENGLISH[TextKey.LINK_PASTE] == "Paste link")
+    check(UiLanguage.CHINESE[TextKey.LINK_PASTE] == "粘贴链接")
+}
+
 /** 直接运行时只测离线规则。传 --online 会继续访问真实链接。 */
 fun main(args: Array<String>) {
+    checkTranslations()
     checkProxy()
     checkProjectInfo()
     checkAddresses()

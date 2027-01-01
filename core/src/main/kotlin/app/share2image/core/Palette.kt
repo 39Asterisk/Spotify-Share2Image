@@ -17,7 +17,7 @@ object Palette {
      * 返回最多六个不透明颜色。第一项是自动推荐色，其余留给用户选择。
      */
     fun extract(argb: IntArray): List<Int> {
-        require(argb.isNotEmpty() && argb.size <= 512 * 512) { "取色需要有效的封面缩略图。" }
+        require(argb.isNotEmpty() && argb.size <= 512 * 512) { TextKey.THUMBNAIL_INVALID.id }
         val histogram = IntArray(STEPS * STEPS * STEPS)
         val sums = IntArray(3)
         var visible = 0
@@ -43,7 +43,7 @@ object Palette {
             val bucket = ((r shr 3) shl 10) or ((g shr 3) shl 5) or (b shr 3)
             histogram[bucket]++
         }
-        require(visible > 0) { "封面中没有可见像素。" }
+        require(visible > 0) { TextKey.NO_PIXELS.id }
         if (solid) return listOf(first)
         val occupied = histogram.indices.filter { histogram[it] > 0 }
         if (occupied.isEmpty()) {

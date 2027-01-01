@@ -25,21 +25,28 @@ object Spotify {
     /** 兼容只需要单曲 ID 的调用方，拒绝把专辑或歌单 ID 当成歌曲。 */
     fun parse(text: String): String {
         val link = parseLink(text)
-        require(link is SpotifyLink.Track) { "这里需要一条歌曲链接。" }
+        require(link is SpotifyLink.Track) { TextKey.TRACK_REQUIRED.id }
         return link.id
+    }
+
+    /** 自动填充只保留规范链接，忽略剪贴板里的其他文字。 */
+    fun clipboardUrl(text: String?): String? = try {
+        text?.let { parseLink(it).url }
+    } catch (_: IllegalArgumentException) {
+        null
     }
 
     /** 从分享文案提取一条网址，允许中文标点。命令行和网页标签应直接使用 parseUrl。 */
     fun parseLink(text: String): SpotifyLink {
-        require(text.length <= MAX_INPUT_LENGTH) { "分享内容过长，请只粘贴一条 Spotify 链接。" }
+        require(text.length <= MAX_INPUT_LENGTH) { TextKey.SHARE_TOO_LONG.id }
         val start = addressStart.find(text)
-            ?: throw IllegalArgumentException("请输入以 https://open.spotify.com/ 开头的链接。")
+            ?: throw IllegalArgumentException(TextKey.LINK_START.id)
         val previous = text.getOrNull(start.range.first - 1)
         // 中文分享文案可以紧贴网址，英文单词或其他路径中间的 https 则不作为链接起点。
         require(previous == null || previous.code > 127 || (!previous.isLetterOrDigit() && previous !in "./@_-")) {
-            "请粘贴完整的 Spotify 链接。"
+            TextKey.LINK_INCOMPLETE.id
         }
-        require(start.next() == null) { "一次只能处理一条分享链接。" }
+        require(start.next() == null) { TextKey.LINK_MULTIPLE.id }
         val end = addressEnd.find(text, start.range.last + 1)?.range?.first ?: text.length
         // 分享文案可能在网址后面加句号或右括号。只去掉末尾标点，绝不修改 ID 内部字符。
         val raw = text.substring(start.range.first, end)
@@ -49,26 +56,26 @@ object Spotify {
 
     /** 按完整 HTTPS 网址解析，不能把前后夹杂的文字、第二个网址当成有效地址的一部分。 */
     fun parseUrl(raw: String): SpotifyLink {
-        require(raw.length <= MAX_INPUT_LENGTH) { "Spotify 链接过长，请重新复制。" }
-        require(raw.startsWith("https://", ignoreCase = true)) { "请使用完整的 Spotify HTTPS 链接。" }
-        require(addressStart.find(raw, "https://".length) == null) { "一次只能处理一条分享链接。" }
+        require(raw.length <= MAX_INPUT_LENGTH) { TextKey.URL_TOO_LONG.id }
+        require(raw.startsWith("https://", ignoreCase = true)) { TextKey.URL_HTTPS.id }
+        require(addressStart.find(raw, "https://".length) == null) { TextKey.LINK_MULTIPLE.id }
         val uri = try {
             URI(raw)
         } catch (problem: java.net.URISyntaxException) {
-            throw IllegalArgumentException("链接中有无法识别的字符，请重新复制。", problem)
+            throw IllegalArgumentException(TextKey.URL_CHARS.id, problem)
         }
         require(uri.host.equals("open.spotify.com", ignoreCase = true) &&
             uri.rawUserInfo == null && uri.port in listOf(-1, 443)) {
-            "请使用 open.spotify.com 的分享链接。"
+            TextKey.URL_HOST.id
         }
         // 只读取路径。si、sci 等查询参数不参与识别，也不会被发送到服务器。
         val (kind, id) = resourcePath.matchEntire(uri.rawPath.orEmpty())?.destructured
-            ?: throw IllegalArgumentException("无法识别分享路径，请复制完整的 Spotify 链接。")
+            ?: throw IllegalArgumentException(TextKey.URL_PATH.id)
         return when (kind) {
             "track" -> SpotifyLink.Track(id)
             "album" -> SpotifyLink.Album(id)
             "playlist" -> SpotifyLink.Playlist(id)
-            else -> throw IllegalArgumentException("不支持此类 Spotify 链接。")
+            else -> throw IllegalArgumentException(TextKey.URL_TYPE.id)
         }
     }
 
@@ -111,7 +118,7 @@ internal class TrackLoader(private val source: TrackSource) : SpotifyLoader<Spot
     override fun load(link: SpotifyLink.Track): Track {
         val page = SharePage(source.readPage(link.id), link)
         val artist = page.artistFromTags()
-        if (artist.isBlank() || artist.length > 1024) throw IOException("分享页缺少可用的歌曲艺人。")
+        if (artist.isBlank() || artist.length > 1024) throw IOException(TextKey.TRACK_ARTIST.id)
         return Track(link.id, page.title, artist, source.readCover(page.coverUrl))
     }
 }

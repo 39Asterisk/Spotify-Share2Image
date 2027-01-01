@@ -38,6 +38,14 @@ Android 首次进入 `MainActivity` 时就在应用私有偏好中记录已启�
 
 Android 的[恢复规则](../android/src/main/kotlin/app/share2image/android/EditorRecovery.kt)根据已有数据决定从哪一步重试。加载失败才重新联网，取色失败复用封面，绘图失败只重新绘制预览。保存实例状态时，应用把链接、范围、歌单版式、已确认的自选底色及其规范网址存入 `Bundle`。重建时重新获取封面，收到新色板后按实际色值恢复。仅卡片模式会等切回整图再取色。原色不在色板中时回到自动推荐色，换资源会清除原选择。
 
+### 维护共享翻译
+
+Windows、Android 和 `ssti` 使用 [TextKey](../core/src/main/kotlin/app/share2image/core/TextKey.kt) 中的资源键。修改文案时编辑 [简体中文](../core/src/main/resources/i18n/zh-CN.properties) 和 [English](../core/src/main/resources/i18n/en.properties)。文件使用 UTF-8，每行一条 `KEY=value`，需要保留的末尾空格写成 `\u0020`。
+
+新增文案时先在枚举里单独写一行键名，再给每种语言补上同名条目。固定文案使用 `lang[TextKey.LINK_PASTE]`，带一个参数的文案使用 `lang.format(TextKey.SAVED, fileName)`，在各语言模板中用 `{0}` 标记参数位置。异步提示可保存 `TextKey.COPY_ERROR.id`，展示时用 `lang.message(...)` 解析。新增语言时在 `UiLanguage` 中注册语言标签和显示名称，并添加对应的 `i18n/<标签>.properties`。
+
+两端构建会自动执行 [checkTranslations](../core/translations.gradle)。在仓库根目录也可运行 `android\gradlew.bat -p android checkTranslations` 单独检查。缺少文件或资源键、未知键、重复键、空白译文及占位符不一致都会使检查失败。
+
 ## 在 Windows 上从源码构建
 
 以下命令都在项目根目录的 PowerShell 7 中执行。先指定各自的 JDK。Android 用 17，Windows 用 21。共享模块的独立测试需要 Gradle 9.1.0 安装目录，可通过 `-GradleHome` 指定，或使用已有的 Gradle Wrapper 缓存。
@@ -184,8 +192,8 @@ try {
 
 | 新标签示例 | ProjectInfo.RELEASE_NAME | Release 标题与文件名前缀 |
 | --- | --- | --- |
-| `v1.0.2-beta.1` | `v1.0.2-beta.1` | `Spotify-Share2Image v1.0.2-beta.1` · `Spotify-Share2Image_v1.0.2-beta.1_` |
-| `v1.0.2-release` | `v1.0.2-Release` | `Spotify-Share2Image v1.0.2-Release` · `Spotify-Share2Image_v1.0.2-Release_` |
+| `v1.0.3-beta.1` | `v1.0.3-beta.1` | `Spotify-Share2Image v1.0.3-beta.1` · `Spotify-Share2Image_v1.0.3-beta.1_` |
+| `v1.0.3-release` | `v1.0.3-Release` | `Spotify-Share2Image v1.0.3-Release` · `Spotify-Share2Image_v1.0.3-Release_` |
 
 1. 同步更新 `ProjectInfo.kt` 的 `RELEASE_NAME` 和小写 `TAG`、Android 的 `versionName` 和递增的 `versionCode`、Windows 的 `--app-version` 及安装器版本。Beta 的序号从 1 开始。历史 `v1.0.0-beta.1` 附件为保留旧链接省略了后缀，后续 Beta 保留完整后缀。
 2. 目标提交合入 `main` 并通过 CI 后，在该提交上推送新标签。[Release 工作流](../.github/workflows/release.yml) 重新构建，核对提交属于 `main` 历史、标签与应用版本匹配、Android 版本码递增。
@@ -224,8 +232,8 @@ if ($LASTEXITCODE) { throw 'APK 签名失败' }
 
 ## 维护约定
 
-- Windows 和 Android 的「设置 → 关于 Share2Image」共用 [ProjectInfo.kt](../core/src/main/kotlin/app/share2image/core/ProjectInfo.kt)。`RELEASE_NAME` 保存界面显示的发布名称 `v1.0.2-Release`。`TAG` 保存 GitHub 标签 `v1.0.2-release`，用于版本和协议链接。界面离线显示，只有点击才打开链接。`tools/test-core.ps1` 会核对 Android、Windows 和安装器的版本，在 GitHub 标签触发的构建中还会核对 `GITHUB_REF_NAME`。
-- v1.0.2-Release 的 Android 版本名和安装器显示版本为 `1.0.2-Release`。Windows jpackage 启动器只接受数字版本，使用 `1.0.2`。安装器的数字文件版本为 `1.0.2.0`。
+- Windows 和 Android 的「设置 → 关于 Share2Image」共用 [ProjectInfo.kt](../core/src/main/kotlin/app/share2image/core/ProjectInfo.kt)。`RELEASE_NAME` 保存界面显示的发布名称 `v1.0.3-Release`。`TAG` 保存 GitHub 标签 `v1.0.3-release`，用于版本和协议链接。界面离线显示，只有点击才打开链接。`tools/test-core.ps1` 会核对 Android、Windows 和安装器的版本，在 GitHub 标签触发的构建中还会核对 `GITHUB_REF_NAME`。
+- v1.0.3-Release 的 Android 版本名和安装器显示版本为 `1.0.3-Release`。Windows jpackage 启动器只接受数字版本，使用 `1.0.3`。安装器的数字文件版本为 `1.0.3.0`。
 - 新增的函数在定义处写中文说明，指出它解决什么问题、输入输出是什么，以及哪些失败需要调用者处理。复杂的分支在附近补充理由。
 - 改动网络代码时保留 HTTPS、域名校验、大小限制、取消和超时逻辑。停止导出时清除旧图，并给出可以采取行动的提示。
 - Android 的交互组件统一使用 `androidx.compose.material3`。界面颜色、字体和形状来自 MaterialTheme。封面色映射到局部主题，不改变应用的动态色。

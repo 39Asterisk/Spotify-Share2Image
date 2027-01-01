@@ -1,6 +1,8 @@
 package app.share2image.windows
 
+import app.share2image.core.TextKey
 import app.share2image.core.CardLayout
+import app.share2image.core.UiLanguage
 import app.share2image.core.ShareItem
 import app.share2image.core.Spotify
 import app.share2image.core.SpotifyLink
@@ -24,10 +26,10 @@ private fun parseArguments(args: Array<String>): Pair<SpotifyLink, CardLayout?> 
         args.size == 1 -> null
         args.size == 2 && args[0] == "--cover" -> CardLayout.COVER
         args.size == 2 && args[0] == "--list" -> CardLayout.LIST
-        else -> throw IllegalArgumentException("请提供一条 Spotify 链接，歌单可选 --list 或 --cover。")
+        else -> throw IllegalArgumentException(TextKey.CLI_LINK.id)
     }
     val link = Spotify.parseUrl(args.last().trim())
-    require(layout == null || link is SpotifyLink.Playlist) { "只有歌单可以指定导出版式。" }
+    require(layout == null || link is SpotifyLink.Playlist) { TextKey.CLI_LAYOUT.id }
     return link to layout
 }
 
@@ -43,28 +45,33 @@ fun runCli(
     val (link, requested) = try {
         parseArguments(args)
     } catch (e: IllegalArgumentException) {
-        error("用法：ssti [--list | --cover] URL。" + failureText(e))
+        val lang = runCatching { settings.read().language }.getOrDefault(UiLanguage.CHINESE)
+        error(lang[TextKey.CLI_USAGE] + lang.message(failureText(e)))
         return 2
     }
+    var lang = UiLanguage.CHINESE
     return try {
         val options = settings.read()
+        lang = options.language
         // 测试可注入离线数据。实际使用 --cover 时不必等待列表中最多五张可选图片。
         val item = resolve?.invoke(link) ?: Spotify.load(link, includeThumbnails = requested != CardLayout.COVER,
             proxy = options.proxy)
-        require(item.link.url == link.url) { "返回的内容与输入链接不一致。" }
+        require(item.link.url == link.url) { TextKey.WRONG_LINK.id }
         val fallback = item.listUnavailable && requested != CardLayout.COVER
         val layout = layoutFor(link, requested, item.tracks.isNotEmpty())
-        val png = Artwork(item).use { it.png(if (options.cardOnly) null else 0, layout) }
+        val png = Artwork(item).use { art ->
+            art.render(if (options.cardOnly) null else 0, layout, lang).use { it.pngBytes() }
+        }
         val result = savePng(folder, link, png)
         // 标准输出只保留绝对路径，便于脚本直接读取。自动回退的说明写入标准错误流。
-        if (fallback) error("未能获取歌单曲目，已导出封面卡片。")
+        if (fallback) error(lang[TextKey.CLI_FALLBACK])
         output(result.toString())
         0
     } catch (e: Exception) {
-        error(failureText(e))
+        error(lang.message(failureText(e)))
         1
     } catch (e: LinkageError) {
-        error(failureText(e))
+        error(lang.message(failureText(e)))
         1
     }
 }

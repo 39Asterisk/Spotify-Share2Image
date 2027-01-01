@@ -1,5 +1,6 @@
 package app.share2image.windows
 
+import app.share2image.core.TextKey
 import app.share2image.core.UiLanguage
 import app.share2image.core.CardLayout
 import app.share2image.core.Geometry
@@ -22,7 +23,7 @@ class Artwork(val item: ShareItem) : AutoCloseable {
     private var list: Bitmap? = null
     private var layerLanguage = UiLanguage.CHINESE
     val colors: List<Int> by lazy(this) {
-        check(!cover.isClosed) { "封面已释放。" }
+        check(!cover.isClosed) { TextKey.COVER_RELEASED.id }
         val pixels = coverPixels(cover)
         Palette.forResource(item.link, Palette.extract(pixels))
     }
@@ -30,7 +31,7 @@ class Artwork(val item: ShareItem) : AutoCloseable {
     /** 共享只读像素，工具栏和绘制缓存各自持有独立的 Skia 句柄。 */
     @Synchronized
     internal fun coverBitmap(): Bitmap {
-        check(!cover.isClosed) { "封面已释放。" }
+        check(!cover.isClosed) { TextKey.COVER_RELEASED.id }
         return cover.makeClone()
     }
 
@@ -41,9 +42,9 @@ class Artwork(val item: ShareItem) : AutoCloseable {
     /** null 表示仅卡片，不触发取色。歌曲保持原有内卡颜色，专辑和歌单内卡跟随选色。 */
     @Synchronized
     internal fun render(index: Int?, layout: CardLayout, language: UiLanguage = UiLanguage.CHINESE): Bitmap {
-        check(!cover.isClosed) { "封面已释放。" }
+        check(!cover.isClosed) { TextKey.COVER_RELEASED.id }
         val square = layout == CardLayout.LIST
-        require(!square || item.canList) { "没有可展示的歌单曲目，请选择封面卡片。" }
+        require(!square || item.canList) { TextKey.NO_TRACKS.id }
         if (item.link is SpotifyLink.Playlist && layerLanguage != language) {
             portrait?.close()
             list?.close()
@@ -58,7 +59,7 @@ class Artwork(val item: ShareItem) : AutoCloseable {
             portrait ?: drawCard(localized, cover).also { portrait = it }
         }
         if (item.link is SpotifyLink.Track && index == null) return layer.makeClone()
-        val background = index?.let { colors.getOrNull(it) ?: throw IOException("当前封面没有这个颜色，请重新选择。") }
+        val background = index?.let { colors.getOrNull(it) ?: throw IOException(TextKey.COLOR_INVALID.id) }
         val width = layout.width(index == null)
         val height = layout.height(index == null)
         return makeBitmap(width, height) { canvas ->
@@ -88,13 +89,13 @@ class Artwork(val item: ShareItem) : AutoCloseable {
 
 /** 对点击保存时选中的不可变位图编码，不重新绘制或查询当前界面状态。 */
 internal fun Bitmap.pngBytes(): ByteArray = Image.makeFromBitmap(this).use { image ->
-    image.encodeToData(EncodedImageFormat.PNG)?.use { it.bytes } ?: throw IOException("无法编码 PNG 图片。")
+    image.encodeToData(EncodedImageFormat.PNG)?.use { it.bytes } ?: throw IOException(TextKey.PNG_ENCODE.id)
 }
 
 /** 直接在预乘透明位图上绘制。完成后冻结像素，调用方持有并管理返回的句柄。 */
 private fun makeBitmap(width: Int, height: Int, draw: (Canvas) -> Unit): Bitmap {
     Bitmap().use { bitmap ->
-        if (!bitmap.allocN32Pixels(width, height)) throw IOException("无法分配绘图内存。")
+        if (!bitmap.allocN32Pixels(width, height)) throw IOException(TextKey.DRAWING_MEMORY.id)
         Canvas(bitmap).use { canvas ->
             canvas.clear(Color.TRANSPARENT)
             draw(canvas)
@@ -130,16 +131,16 @@ private fun decodeCover(bytes: ByteArray): Bitmap {
     val image = try {
         Image.makeFromEncoded(bytes)
     } catch (e: Exception) {
-        throw IOException("无法识别封面，请重试。", e)
+        throw IOException(TextKey.COVER_DECODE.id, e)
     }
     image.use {
         if (image.width !in 1..4096 || image.height !in 1..4096) {
-            throw IOException("封面尺寸无效或超过 4096 像素。")
+            throw IOException(TextKey.COVER_DIMENSIONS.id)
         }
         Bitmap.makeFromImage(image).use { bitmap ->
             if (!image.isOpaque) {
-                val raw = bitmap.readPixels() ?: throw IOException("无法读取封面像素。")
-                require((3 until raw.size step 4).any { raw[it].toInt() != 0 }) { "图片完全透明。" }
+                val raw = bitmap.readPixels() ?: throw IOException(TextKey.PIXELS_READ.id)
+                require((3 until raw.size step 4).any { raw[it].toInt() != 0 }) { TextKey.TRANSPARENT_IMAGE.id }
             }
             return bitmap.setImmutable().makeClone()
         }
@@ -164,7 +165,7 @@ private fun coverPixels(cover: Bitmap): IntArray = Image.makeFromBitmap(cover).u
     val h = (image.height * scale).roundToInt().coerceAtLeast(1)
     makeBitmap(w, h) { it.fit(image, 0f, 0f, w.toFloat(), h.toFloat()) }.use { bitmap ->
         val info = ImageInfo(w, h, ColorType.BGRA_8888, ColorAlphaType.UNPREMUL)
-        val raw = bitmap.readPixels(info, w * 4, 0, 0) ?: throw IOException("封面取色失败。")
+        val raw = bitmap.readPixels(info, w * 4, 0, 0) ?: throw IOException(TextKey.EXTRACT_ERROR.id)
         val argb = IntArray(w * h)
         ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN).asIntBuffer().get(argb)
         argb
@@ -174,7 +175,7 @@ private fun coverPixels(cover: Bitmap): IntArray = Image.makeFromBitmap(cover).u
 /** 读取打包进应用的标识，找不到时明确报错，避免发布出缺失资源的成品。 */
 private val brand by lazy {
     Artwork::class.java.getResourceAsStream("/spotify_brand.png")?.use { it.readBytes() }
-        ?: throw IOException("缺少标识资源，请重新安装完整的 Share2Image。")
+        ?: throw IOException(TextKey.LOGO_MISSING.id)
 }
 
 /** 竖版沿用原卡片尺寸。单曲直接画出完整内卡，专辑和歌单保留透明背景，合成时再染色。 */

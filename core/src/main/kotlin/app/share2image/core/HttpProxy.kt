@@ -12,7 +12,7 @@ internal class HttpProxy private constructor(val address: String, val route: Pro
         fun parse(input: String): HttpProxy {
             val raw = input.trim()
             if (raw.isEmpty()) return HttpProxy("", null)
-            val message = "请输入 HTTP 代理地址和端口"
+            val message = TextKey.PROXY_REQUIRED.id
             require(raw.length <= 512) { message }
             val uri = try {
                 URI(if (raw.startsWith("http://", true)) raw else "http://$raw")
@@ -22,7 +22,7 @@ internal class HttpProxy private constructor(val address: String, val route: Pro
             val host = uri.host
             require(!host.isNullOrBlank() && uri.rawUserInfo == null && uri.rawPath in listOf("", "/") &&
                 uri.rawQuery == null && uri.rawFragment == null && '%' !in host) { message }
-            require(uri.port in 1..65535) { "代理端口必须是 1 到 65535 之间的整数" }
+            require(uri.port in 1..65535) { TextKey.PROXY_PORT.id }
             val endpoint = InetSocketAddress.createUnresolved(host.removeSurrounding("[", "]"), uri.port)
             return HttpProxy("http://$host:${uri.port}", Proxy(Proxy.Type.HTTP, endpoint))
         }

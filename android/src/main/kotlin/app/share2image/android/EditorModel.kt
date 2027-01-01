@@ -1,5 +1,6 @@
 package app.share2image.android
 
+import app.share2image.core.TextKey
 import app.share2image.core.UiLanguage
 import android.app.Application
 import android.graphics.Bitmap
@@ -89,6 +90,7 @@ internal class EditorModel @JvmOverloads constructor(
         const val KEY_PROXY = "http.proxy"
         const val KEY_APPEARANCE = "mode"
         const val KEY_LANGUAGE = "ui.language"
+        const val KEY_AUTO_PASTE = "ui.autoPaste"
         const val KEY_LINK = "editor.link"
         const val KEY_CARD = "editor.cardOnly"
         const val KEY_LAYOUT = "editor.playlistLayout"
@@ -98,6 +100,14 @@ internal class EditorModel @JvmOverloads constructor(
 
     private val preferences = app.getSharedPreferences("appearance", Application.MODE_PRIVATE)
     val language get() = state.language
+    var autoPaste by mutableStateOf(preferences.all[KEY_AUTO_PASTE] == true)
+        private set
+
+    /** 保存下次启动时是否检查剪贴板的偏好。 */
+    fun changeAutoPaste(enabled: Boolean) {
+        preferences.edit { putBoolean(KEY_AUTO_PASTE, enabled) }
+        autoPaste = enabled
+    }
 
     /** 立即保存语言偏好，保留当前编辑状态。 */
     fun changeLanguage(value: UiLanguage) {
@@ -170,7 +180,7 @@ internal class EditorModel @JvmOverloads constructor(
     fun receiveShare(text: String) {
         state = state.copy(fromShare = state.fromShare + 1)
         if (text.isBlank()) {
-            replaceSource("", null, "未收到 Spotify 链接，请重新分享或粘贴网址。")
+            replaceSource("", null, TextKey.LINK_MISSING.id)
         } else {
             updateLink(text)
         }
@@ -182,7 +192,7 @@ internal class EditorModel @JvmOverloads constructor(
     /** 系统分享和恢复也要先校验链接。非法地址立即清空旧预览，仅跟踪参数变化时不重复联网。 */
     private fun updateLink(text: String, fromInput: Boolean = false) {
         if (text.length > Spotify.MAX_INPUT_LENGTH) {
-            replaceSource("", null, "地址过长，请粘贴单条 Spotify 链接。")
+            replaceSource("", null, TextKey.LINK_TOO_LONG.id)
             return
         }
         if (text.isBlank()) {
@@ -192,7 +202,7 @@ internal class EditorModel @JvmOverloads constructor(
         val resource = try {
             Spotify.parseLink(text.trim())
         } catch (error: IllegalArgumentException) {
-            replaceSource(text, null, error.message ?: "请检查 Spotify 链接。")
+            replaceSource(text, null, error.message ?: TextKey.LINK_INVALID.id)
             return
         }
         if (state.resource?.url == resource.url) {
@@ -237,7 +247,7 @@ internal class EditorModel @JvmOverloads constructor(
                         resolve?.invoke(resource) ?: Spotify.load(resource, proxy = HttpProxy.parse(address))
                     }
                     ensureActive()
-                    require(source.link.url == resource.url) { "返回的内容与链接不匹配，请重新加载。" }
+                    require(source.link.url == resource.url) { TextKey.WRONG_RESOURCE.id }
                     withContext(Dispatchers.Default) { Artwork.decode(source) }
                 }
                 if (generation != state.generation) return@launch
@@ -250,13 +260,13 @@ internal class EditorModel @JvmOverloads constructor(
                 if (generation != state.generation) return@launch
                 val hint = when (failure) {
                     is IOException, is IllegalArgumentException ->
-                        failure.message?.take(180) ?: "加载失败，请检查网络后重试。"
-                    else -> "分享内容或封面暂时无法加载，请重试。"
+                        failure.message?.take(180) ?: TextKey.LOAD_ERROR.id
+                    else -> TextKey.CONTENT_ERROR.id
                 }
                 state = state.copy(fetching = false, fetchError = hint)
             } catch (_: OutOfMemoryError) {
                 if (generation == state.generation) {
-                    state = state.copy(fetching = false, fetchError = "暂时没有足够内存读取封面，请稍后重试。")
+                    state = state.copy(fetching = false, fetchError = TextKey.COVER_MEMORY.id)
                 }
             }
         }
@@ -285,7 +295,7 @@ internal class EditorModel @JvmOverloads constructor(
             ensureActive()
             if (state.generation != current.generation || state.frame != Frame.FULL) return@launch
             state = if (palette.isEmpty()) {
-                state.copy(extracting = false, paletteError = "无法提取底色，可以重试或选择「仅卡片」。")
+                state.copy(extracting = false, paletteError = TextKey.PALETTE_ERROR.id)
             } else {
                 state.copy(extracting = false, paletteError = null, palette = palette,
                     confirmedColor = state.confirmedColor?.forResource(item.link, palette))
@@ -340,7 +350,7 @@ internal class EditorModel @JvmOverloads constructor(
                     when (destination) {
                         Destination.GALLERY -> {
                             ImageOutput.save(app, image, request.item.link)
-                            EditorEvent.Notice("已保存到相册的 Share2Image 文件夹")
+                            EditorEvent.Notice(TextKey.GALLERY_SAVED.id)
                         }
                         Destination.SHARE -> {
                             val uri = ImageOutput.prepareShare(app, image, request.item.link)
@@ -356,9 +366,9 @@ internal class EditorModel @JvmOverloads constructor(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                eventQueue.send(EditorEvent.Notice("写入 PNG 失败，请检查手机存储空间后重试。"))
+                eventQueue.send(EditorEvent.Notice(TextKey.GALLERY_ERROR.id))
             } catch (_: OutOfMemoryError) {
-                eventQueue.send(EditorEvent.Notice("暂时没有足够内存导出，请稍后重试。"))
+                eventQueue.send(EditorEvent.Notice(TextKey.EXPORT_MEMORY.id))
             } finally {
                 state = state.copy(exporting = false)
             }

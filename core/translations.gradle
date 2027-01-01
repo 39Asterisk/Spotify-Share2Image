@@ -1,0 +1,49 @@
+// Windows 和 Android 共享同一份键清单、语言资源及校验规则。
+def keyFile = file('../core/src/main/kotlin/app/share2image/core/TextKey.kt')
+def languageFile = file('../core/src/main/kotlin/app/share2image/core/UiLanguage.kt')
+def catalogs = fileTree('../core/src/main/resources/i18n') { include '*.properties' }
+def translations = tasks.register('checkTranslations') {
+    group = 'verification'
+    description = 'Check translation keys, values and placeholders for every language.'
+    inputs.files(keyFile, languageFile, catalogs)
+    doLast {
+        def keys = (keyFile.getText('UTF-8') =~ /(?m)^\s*([A-Z][A-Z0-9_]*)[,;]/).collect { it[1] } as Set
+        def tags = (languageFile.getText('UTF-8') =~ /[A-Z_]+\("([a-zA-Z-]+)",/).collect { it[1] } as Set
+        if (!keys || !tags) throw new GradleException('Cannot read TextKey or UiLanguage declarations')
+        def errors = []
+        def placeholders = [:]
+        def files = catalogs.files.sort { it.name }
+        (tags - files.collect { it.name - '.properties' }).each { errors << "Missing file: $it.properties" }
+        files.each { file ->
+            def seen = [] as Set
+            file.readLines('UTF-8').eachWithIndex { line, index ->
+                if (!line.trim() || line.startsWith('#')) return
+                def location = "${file.name}:${index + 1}"
+                if (!(line ==~ /[A-Z][A-Z0-9_]*=.*/) || line.endsWith('\\')) {
+                    errors << "$location expected KEY=value on one line"
+                    return
+                }
+                def entry = new Properties()
+                entry.load(new StringReader(line))
+                def key = entry.stringPropertyNames().first()
+                def value = entry.getProperty(key)
+                if (!seen.add(key)) errors << "$location duplicate $key"
+                if (!keys.contains(key)) errors << "$location unknown $key"
+                if (value.isBlank()) errors << "$location empty $key"
+                def args = value.findAll(/\{[0-9]+\}/).sort()
+                if (value.replace('{0}', '') =~ /[{}]/) errors << "$location invalid placeholder in $key"
+                if (placeholders.putIfAbsent(key, args) != null && placeholders[key] != args) {
+                    errors << "$location mismatched placeholders for $key"
+                }
+            }
+            (keys - seen).each { errors << "${file.name} missing $it" }
+        }
+        if (errors) throw new GradleException(errors.join('\n'))
+        logger.lifecycle("Checked ${keys.size()} translation keys in ${files.size()} languages")
+    }
+}
+
+tasks.matching { it.name in ['check', 'preBuild', 'processResources'] ||
+    (it.name.startsWith('compile') && it.name.endsWith('Kotlin')) }.configureEach {
+    dependsOn translations
+}

@@ -1,5 +1,6 @@
 package app.share2image.windows
 
+import app.share2image.core.TextKey
 import app.share2image.core.UiLanguage
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -11,10 +12,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asComposeImageBitmap
 import androidx.compose.ui.graphics.asSkiaBitmap
 import androidx.compose.ui.awt.ComposeWindow
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -23,8 +34,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.share2image.core.CardLayout
+import app.share2image.core.Spotify
 import app.share2image.core.SpotifyLink
 import java.awt.Dimension
+import java.awt.Toolkit
+import java.awt.datatransfer.DataFlavor
 import java.awt.Window as AwtWindow
 import java.nio.file.Path
 import javax.imageio.ImageIO
@@ -36,8 +50,10 @@ import javax.swing.UIManager
 internal val LocalLanguage = staticCompositionLocalOf { UiLanguage.CHINESE }
 
 /** Windows 图形入口。文件夹选择器沿用系统样式，编辑区和预览区由 Compose Desktop 绘制。 */
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 fun main() {
-    val initialLanguage = runCatching { CliSettings().read().language }.getOrDefault(UiLanguage.CHINESE)
+    val initial = runCatching { CliSettings().read() }.getOrNull()
+    val initialLanguage = initial?.language ?: UiLanguage.CHINESE
     SwingUtilities.invokeLater {
         runCatching { UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName()) }
         val frame = ComposeWindow()
@@ -48,28 +64,45 @@ fun main() {
         frame.setSize(930, 706)
         frame.setLocationRelativeTo(null)
 
-        var settings by mutableStateOf(false)
+        var settings by mutableStateOf<DesktopSettings?>(null)
         var ready by mutableStateOf(false)
-        val caption = WindowTitleBar(frame) { settings = true }
+        val caption = WindowTitleBar(frame, initialLanguage) {
+            if (settings == null) settings = DesktopSettings()
+        }
+        val back: () -> Unit = { if (settings?.saving != true) settings = null }
         frame.jMenuBar = caption
-        frame.setContent {
+        frame.setContent(onPreviewKeyEvent = { event ->
+            if (settings != null && event.key == Key.Escape && event.type == KeyEventType.KeyDown) {
+                back()
+                true
+            } else false
+        }) {
             val dark = isSystemInDarkTheme()
             var language by remember { mutableStateOf(initialLanguage) }
-            val settingsLabel = language["设置"]
+            val page = settings
             SideEffect {
+                caption.showSettingsButton(page == null)
                 caption.useDarkTheme(dark)
-                caption.setSettingsLabel(settingsLabel)
+                caption.updateLanguage(language)
             }
             val scope = rememberCoroutineScope()
+            val workspace = remember { WorkspaceState() }
             val editor = remember { Editor(scope).apply { changeLanguage(initialLanguage) } }
-            if (ready) LaunchedEffect(editor) { takeFirstDesktopLink()?.let(editor::edit) }
+            if (ready) LaunchedEffect(editor) {
+                val example = takeFirstDesktopLink()
+                val url = if (initial?.autoPaste == true) Spotify.clipboardUrl(clipboardText()) else null
+                if (editor.link.isEmpty()) (url ?: example)?.let(editor::edit)
+            }
             MaterialTheme(colorScheme = desktopScheme(dark)) {
                 CompositionLocalProvider(LocalLanguage provides language) {
-                    Workspace(editor, frame)
-                    if (settings) SettingsDialog(onLanguageSaved = {
-                        language = it
-                        editor.changeLanguage(it)
-                    }) { settings = false }
+                    if (page == null) {
+                        Workspace(editor, frame, workspace)
+                    } else {
+                        SettingsPage(page, onLanguageSaved = {
+                            language = it
+                            editor.changeLanguage(it)
+                        }, back = back)
+                    }
                 }
             }
         }
@@ -79,7 +112,7 @@ fun main() {
         } catch (problem: Throwable) {
             frame.dispose()
             if (problem !is Exception && problem !is LinkageError) throw problem
-            reportTitleBarError(null, problem)
+            reportTitleBarError(null, problem, initialLanguage)
             return@invokeLater
         }
         frame.validate()
@@ -104,20 +137,27 @@ internal fun desktopScheme(dark: Boolean): ColorScheme = if (dark) {
     )
 }
 
+/** 在设置页往返时保留滚动位置和上一次使用的导出目录。 */
+internal class WorkspaceState {
+    val scroll = ScrollState(0)
+    var lastFolder: Path? = null
+}
+
 /** 宽窗口使用原型的左右布局。窄窗口改成可滚动的单列，所有操作仍然可达。 */
 @Composable
-internal fun Workspace(editor: Editor, owner: AwtWindow?) {
+internal fun Workspace(editor: Editor, owner: AwtWindow?, state: WorkspaceState = remember { WorkspaceState() }) {
     val lang = LocalLanguage.current
-    var lastFolder by remember { mutableStateOf<Path?>(null) }
     val save: () -> Unit = {
-        val chooser = JFileChooser(lastFolder?.toFile()).apply {
-            dialogTitle = lang["选择 PNG 输出文件夹"]
+        val chooser = JFileChooser(state.lastFolder?.toFile()).apply {
+            locale = java.util.Locale.forLanguageTag(lang.tag)
+            updateUI()
+            dialogTitle = lang[TextKey.CHOOSE_FOLDER]
             fileSelectionMode = JFileChooser.DIRECTORIES_ONLY
             isAcceptAllFileFilterUsed = false
         }
-        if (chooser.showDialog(owner, lang["保存到这里"]) == JFileChooser.APPROVE_OPTION) {
+        if (chooser.showDialog(owner, lang[TextKey.SAVE_HERE]) == JFileChooser.APPROVE_OPTION) {
             val chosen = chooser.selectedFile.toPath()
-            lastFolder = chosen
+            state.lastFolder = chosen
             editor.save(chosen)
         }
     }
@@ -126,7 +166,7 @@ internal fun Workspace(editor: Editor, owner: AwtWindow?) {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 if (maxWidth < 710.dp) {
-                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                    Column(Modifier.fillMaxSize().verticalScroll(state.scroll)) {
                         Tools(editor, Modifier.fillMaxWidth(), save)
                         Artboard(editor, Modifier.fillMaxWidth().height(440.dp))
                     }
@@ -134,7 +174,7 @@ internal fun Workspace(editor: Editor, owner: AwtWindow?) {
                     val toolsWidth = (maxWidth * 0.45f).coerceIn(348.dp, 460.dp)
                     Row(Modifier.fillMaxSize()) {
                         Tools(editor, Modifier.width(toolsWidth)
-                            .fillMaxHeight().verticalScroll(rememberScrollState()), save)
+                            .fillMaxHeight().verticalScroll(state.scroll), save)
                         VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         Artboard(editor, Modifier.weight(1f).fillMaxHeight())
                     }
@@ -170,17 +210,15 @@ private fun Tools(editor: Editor, modifier: Modifier, save: () -> Unit) {
     Column(modifier.padding(horizontal = 24.dp, vertical = groupGap)) {
         ResourceSummary(editor)
         Spacer(Modifier.height(groupGap))
-        Heading(lang["分享链接"])
+        Heading(lang[TextKey.SHARE_LINK])
         Spacer(Modifier.height(8.dp))
         OutlinedTextField(
             value = editor.link, onValueChange = editor::edit,
             modifier = Modifier.fillMaxWidth(), singleLine = true,
-            placeholder = { Text(lang["粘贴 Spotify 歌曲、专辑或歌单链接"], fontSize = 13.sp) },
+            placeholder = { Text(lang[TextKey.LINK_HINT_DESKTOP], fontSize = 13.sp) },
             shape = RoundedCornerShape(10.dp), textStyle = MaterialTheme.typography.bodyMedium,
             trailingIcon = {
-                if (editor.link.isNotEmpty()) {
-                    TextButton(onClick = { editor.edit("") }) { Text(lang["清空"], fontSize = 12.sp) }
-                }
+                LinkAction(editor.link.isEmpty(), editor::edit)
             },
             colors = OutlinedTextFieldDefaults.colors(
                 unfocusedContainerColor = colors.surfaceContainer,
@@ -191,11 +229,11 @@ private fun Tools(editor: Editor, modifier: Modifier, save: () -> Unit) {
         if (editor.message.isNotBlank()) {
             Text(lang.message(editor.message), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall,
                 color = colors.error)
-            if (editor.canRetry) TextButton(onClick = editor::refresh) { Text(lang["重试"]) }
+            if (editor.canRetry) TextButton(onClick = editor::refresh) { Text(lang[TextKey.RETRY]) }
         }
         if (playlist) {
             Spacer(Modifier.height(groupGap))
-            Heading(lang["导出版式"])
+            Heading(lang[TextKey.LAYOUT])
             val unavailable = editor.item?.listUnavailable == true
             Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 ChoiceButton(lang[CardLayout.LIST.label], editor.layout == CardLayout.LIST, enabled = !unavailable) {
@@ -205,17 +243,17 @@ private fun Tools(editor: Editor, modifier: Modifier, save: () -> Unit) {
                     editor.changeLayout(CardLayout.COVER)
                 }
             }
-            if (unavailable) Caption(lang["未能获取歌单曲目，已切换为封面卡片。"])
+            if (unavailable) Caption(lang[TextKey.FALLBACK_DESKTOP])
         }
         Spacer(Modifier.height(groupGap))
-        Heading(lang["导出范围"])
+        Heading(lang[TextKey.EXPORT_AREA])
         Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            ChoiceButton(lang["带底图"], !editor.cardOnly) { editor.setRange(false) }
-            ChoiceButton(lang["仅卡片"], editor.cardOnly) { editor.setRange(true) }
+            ChoiceButton(lang[TextKey.WITH_BACKGROUND], !editor.cardOnly) { editor.setRange(false) }
+            ChoiceButton(lang[TextKey.CARD_ONLY], editor.cardOnly) { editor.setRange(true) }
         }
         Spacer(Modifier.height(groupGap))
         if (editor.cardOnly) {
-            Caption(lang["保留内卡和圆角，移除四周底图。"])
+            Caption(lang[TextKey.CARD_HINT])
         } else {
             PalettePicker(editor)
         }
@@ -227,23 +265,53 @@ private fun Tools(editor: Editor, modifier: Modifier, save: () -> Unit) {
             val padding = PaddingValues(horizontal = 8.dp)
             Button(onClick = save, enabled = enabled, modifier = button, shape = shape,
                 contentPadding = padding) {
-                Text(if (editor.saving && !editor.copying) lang["正在保存…"] else lang["另存为PNG"])
+                Text(if (editor.saving && !editor.copying) lang[TextKey.SAVING] else lang[TextKey.SAVE_PNG])
             }
             Button(onClick = { editor.copyImage() }, enabled = enabled, modifier = button, shape = shape,
                 contentPadding = padding) {
-                Text(if (editor.copying) lang["正在复制…"] else lang["导出至剪贴板"])
+                Text(if (editor.copying) lang[TextKey.COPYING] else lang[TextKey.COPY_IMAGE])
             }
         }
         Spacer(Modifier.height(8.dp))
-        Caption(lang["请仅导出你有权使用的内容"])
+        Caption(lang[TextKey.COPYRIGHT_HINT])
         if (editor.copied) {
-            Text(lang["图片已复制到剪贴板"], Modifier.padding(top = 10.dp),
+            Text(lang[TextKey.COPIED], Modifier.padding(top = 10.dp),
                 color = colors.primary, style = MaterialTheme.typography.bodySmall)
         }
         editor.output?.let { path ->
-            Text(if (lang == UiLanguage.ENGLISH) "Saved ${path.fileName}" else "已保存 ${path.fileName}", Modifier.padding(top = 10.dp),
+            Text(lang.format(TextKey.SAVED, path.fileName.toString()), Modifier.padding(top = 10.dp),
                 color = colors.primary, style = MaterialTheme.typography.bodySmall)
-            TextButton(onClick = { editor.open(true) }) { Text(lang["打开输出目录"]) }
+            TextButton(onClick = { editor.open(true) }) { Text(lang[TextKey.OPEN_FOLDER]) }
+        }
+    }
+}
+
+/** 只读取剪贴板中的文本，剪贴板被占用时保持输入不变。 */
+private fun clipboardText(): String? = runCatching {
+    Toolkit.getDefaultToolkit().systemClipboard.getData(DataFlavor.stringFlavor) as? String
+}.getOrNull()
+
+/** 根据输入框内容在粘贴和清空操作间切换。 */
+@Composable
+private fun LinkAction(paste: Boolean, edit: (String) -> Unit) {
+    val label = LocalLanguage.current[if (paste) TextKey.LINK_PASTE else TextKey.LINK_CLEAR]
+    val path = remember(paste) {
+        val data = if (paste) "M8,5 H4 V21 H20 V5 H16 M8,3 H16 V7 H8 Z M8,12 H16 M8,16 H13"
+                   else "M6,6 L18,18 M18,6 L6,18"
+        PathParser().parsePathString(data).toPath()
+    }
+    IconButton(onClick = {
+        if (paste) {
+            clipboardText()?.trim()?.takeIf { it.isNotEmpty() }?.let(edit)
+        } else {
+            edit("")
+        }
+    }, modifier = Modifier.semantics { contentDescription = label }) {
+        val color = LocalContentColor.current
+        Canvas(Modifier.size(24.dp)) {
+            scale(size.width / 24f, pivot = Offset.Zero) {
+                drawPath(path, color, style = Stroke(1.9f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            }
         }
     }
 }
@@ -266,19 +334,18 @@ private fun ResourceSummary(editor: Editor) {
         val cover = editor.cover
         Box(Modifier.size(60.dp).clip(RoundedCornerShape(9.dp))
             .background(MaterialTheme.colorScheme.surfaceContainer), contentAlignment = Alignment.Center) {
-            if (cover != null) Image(cover.forDisplay(), lang["分享封面"], Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+            if (cover != null) Image(cover.forDisplay(), lang[TextKey.COVER_ART], Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
             else Text("♫", fontSize = 28.sp, color = MaterialTheme.colorScheme.primary)
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             val placeholder = when {
-                !editor.working -> lang["还未选择分享内容"]
-                lang == UiLanguage.ENGLISH -> "Loading…"
-                else -> "正在获取${editor.resource?.label}…"
+                !editor.working -> lang[TextKey.NOTHING_SELECTED]
+                else -> lang.format(TextKey.FETCHING, editor.resource?.let { lang[it.label] }.orEmpty())
             }
             Text(editor.item?.title ?: placeholder,
                 fontSize = 19.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(editor.item?.let { lang.subtitle(it.link, it.subtitle) } ?: lang["粘贴链接以自动识别"], fontSize = 13.sp, maxLines = 2,
+            Text(editor.item?.let { lang.subtitle(it.link, it.subtitle) } ?: lang[TextKey.PASTE_HINT], fontSize = 13.sp, maxLines = 2,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, overflow = TextOverflow.Ellipsis)
         }
         if (editor.item != null) TextButton(onClick = { editor.open(false) }) { Text("Spotify ↗") }
@@ -314,25 +381,20 @@ private fun Artboard(editor: Editor, modifier: Modifier) {
         }
         Column(Modifier.fillMaxSize().padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                val type = editor.resource?.label.orEmpty()
-                Caption(when {
-                    lang == UiLanguage.CHINESE -> "${type}分享卡"
-                    type.isEmpty() -> "Preview"
-                    else -> "${lang[type]} card"
-                })
+                Caption(editor.resource?.let { lang.format(TextKey.CARD_TITLE, lang[it.label]) } ?: lang[TextKey.PREVIEW])
                 val w = editor.layout.width(editor.cardOnly)
                 val h = editor.layout.height(editor.cardOnly)
                 Caption("PNG · $w × $h")
             }
             Box(Modifier.weight(1f).fillMaxWidth().padding(vertical = 18.dp), contentAlignment = Alignment.Center) {
-                if (image != null) Image(image.forDisplay(), lang["预览"], Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                if (image != null) Image(image.forDisplay(), lang[TextKey.PREVIEW], Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
                 else if (editor.working) CircularProgressIndicator()
-                else Caption(if (editor.link.isBlank()) lang["粘贴分享链接后在这里预览"] else lang["等待有效的分享信息"])
+                else Caption(if (editor.link.isBlank()) lang[TextKey.PREVIEW_HINT] else lang[TextKey.WAITING])
             }
             Caption(when {
-                editor.cardOnly -> lang["仅卡片 · 透明圆角"]
-                editor.layout == CardLayout.LIST -> lang["带底图 · 1:1"]
-                else -> lang["带底图 · 9:16"]
+                editor.cardOnly -> lang[TextKey.TRANSPARENT_CARD]
+                editor.layout == CardLayout.LIST -> lang[TextKey.SQUARE_BACKGROUND]
+                else -> lang[TextKey.PORTRAIT_BACKGROUND]
             })
         }
     }

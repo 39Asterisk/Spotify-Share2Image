@@ -9,6 +9,8 @@ import androidx.compose.ui.graphics.asSkiaBitmap
 import androidx.compose.ui.renderComposeScene
 import androidx.compose.ui.unit.dp
 import app.share2image.core.UiLanguage
+import app.share2image.core.TextKey
+import app.share2image.core.HttpProxy
 import androidx.compose.runtime.CompositionLocalProvider
 import app.share2image.core.CardLayout
 import app.share2image.core.Geometry
@@ -41,6 +43,45 @@ class WindowsTest {
     private val folder get() = temp.root.toPath()
     private val settingsPath get() = folder.resolve("prefs/settings.properties")
     private val settings get() = CliSettings(settingsPath)
+
+    /** 语言和开关分别提交，不能顺带保存尚未确认的代理输入。 */
+    @Test fun instantSettingsKeepProxyDraftSeparate() = runBlocking {
+        settings.save(false, "localhost:8000")
+        val page = DesktopSettings(settings)
+        page.load(UiLanguage.CHINESE)
+        page.address = "unfinished"
+        assertTrue(page.commit(page.saved.copy(language = UiLanguage.ENGLISH)))
+        assertTrue(page.commit(page.saved.copy(autoPaste = true)))
+        assertTrue(page.commit(page.saved.copy(cardOnly = true)))
+        val saved = settings.read()
+        assertEquals(UiLanguage.ENGLISH, saved.language)
+        assertTrue(saved.autoPaste && saved.cardOnly)
+        assertEquals("http://localhost:8000", saved.proxy.address)
+        assertEquals("unfinished", page.address)
+        val reopened = DesktopSettings(settings)
+        reopened.load(UiLanguage.ENGLISH)
+        assertEquals(saved.proxy.address, reopened.address)
+        reopened.address = "localhost:9000"
+        assertTrue(reopened.commit(reopened.saved.copy(proxy = HttpProxy.parse(reopened.address)), saveProxy = true))
+        assertEquals("http://localhost:9000", reopened.address)
+        assertEquals(reopened.address, settings.read().proxy.address)
+        assertTrue(settings.read().autoPaste && settings.read().cardOnly)
+    }
+
+    /** 写入失败不改变已确认的开关状态，允许修复文件路径后重试。 */
+    @Test fun failedInstantSettingsKeepPreviousValues() = runBlocking {
+        val page = DesktopSettings(settings)
+        page.load(UiLanguage.CHINESE)
+        Files.createDirectories(settingsPath)
+        assertFalse(page.commit(page.saved.copy(autoPaste = true)))
+        assertFalse(page.saved.autoPaste)
+        assertTrue(page.error.isNotBlank())
+        assertFalse(page.saving)
+        Files.delete(settingsPath)
+        assertTrue(page.commit(page.saved.copy(autoPaste = true)))
+        assertTrue(page.error.isEmpty())
+        assertTrue(settings.read().autoPaste)
+    }
 
     /** 以原型实测的 125% 为基准，同时覆盖整数及分数缩放、左右两侧的系统保留区域。 */
     @Test fun captionUsesWindowsInsetsAtEveryScale() {
@@ -291,6 +332,20 @@ class WindowsTest {
         assertTrue(settings.cardOnly())
     }
 
+    /** 验证命令行提示、回退说明和导出的歌单署名使用已保存的语言。 */
+    @Test fun cliUsesSavedLanguageForMessagesAndPlaylistCredits() {
+        settings.save(false, language = UiLanguage.ENGLISH)
+        val errors = mutableListOf<String>()
+        assertEquals(2, runCli(emptyArray(), folder, settings, ::sample, { fail() }, errors::add))
+        assertTrue(errors.single().startsWith("Usage: ssti"))
+        val item = sample(playlist).copy(subtitle = "阿明 创建的歌单", tracks = emptyList())
+        val files = mutableListOf<String>()
+        assertEquals(0, runCli(arrayOf(playlist.url), folder, settings, { item }, files::add, errors::add))
+        assertEquals("Tracks unavailable. Exported the cover card.", errors.last())
+        val expected = Artwork(item.copy(subtitle = "Playlist by 阿明")).use { it.png(0, CardLayout.COVER) }
+        assertArrayEquals(expected, Files.readAllBytes(Path.of(files.single())))
+    }
+
     /** 曲目不可用时给出提示，仍能导出封面。返回同 ID 的其他资源则必须终止。 */
     @Test fun cliHandlesUnavailableListAndRejectsWrongType() {
         val noRows = sample(playlist).copy(tracks = emptyList())
@@ -354,7 +409,7 @@ class WindowsTest {
         editor.awaitPreview()
         editor.copyImage { error("busy") }
         editor.awaitPreview()
-        assertTrue(editor.message.contains("剪贴板"))
+        assertTrue(UiLanguage.CHINESE.message(editor.message).contains("剪贴板"))
         assertFalse(editor.copied)
         editor.copyImage { clipboard.setContents(it, null) }
         assertTrue(editor.copying)
@@ -415,12 +470,17 @@ class WindowsTest {
     /** 验证语言与代理、导出范围共同保存以及未知语言回退。 */
     @Test fun languageSettingsRoundTrip() {
         assertEquals(UiLanguage.CHINESE, settings.read().language)
-        settings.save(true, "localhost:8080", UiLanguage.ENGLISH)
+        assertFalse(settings.read().autoPaste)
+        settings.save(true, "localhost:8080", UiLanguage.ENGLISH, autoPaste = true)
         val saved = CliSettings(settingsPath).read()
+        assertTrue(saved.autoPaste)
+        assertEquals(album.url, app.share2image.core.Spotify.clipboardUrl("分享 ${album.url}?si=abc"))
+        assertEquals(null, app.share2image.core.Spotify.clipboardUrl("https://example.com"))
+        assertEquals(null, app.share2image.core.Spotify.clipboardUrl("${album.url} ${playlist.url}"))
         assertEquals(UiLanguage.ENGLISH, saved.language)
         assertTrue(saved.cardOnly)
         assertEquals("http://localhost:8080", saved.proxy.address)
-        assertEquals("Copy to clipboard", saved.language["导出至剪贴板"])
+        assertEquals("Copy to clipboard", saved.language[TextKey.COPY_IMAGE])
         assertEquals("Playlist by 阿明", saved.language.subtitle(playlist, "阿明 创建的歌单"))
         assertEquals("中文", saved.language.subtitle(album, "中文"))
         Files.writeString(settingsPath, "cli.cardOnly=false\nui.language=unknown\n")
@@ -511,7 +571,7 @@ class WindowsTest {
         assertNull(editor.image)
         assertNull(editor.output)
         assertTrue(editor.palette.isEmpty())
-        assertTrue(editor.message.contains("过长"))
+        assertTrue(UiLanguage.CHINESE.message(editor.message).contains("过长"))
         assertEquals(1, requests)
     }
 

@@ -1,5 +1,8 @@
 package app.share2image.android
 
+import app.share2image.core.TextKey
+import app.share2image.core.Spotify
+
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.Intent
@@ -20,6 +23,7 @@ import kotlinx.coroutines.launch
 
 /** Android 的系统入口。它只负责接收链接和与系统交互，耗时的工作都由 EditorModel 调度。 */
 class MainActivity : ComponentActivity() {
+    private var pendingAutoPaste = false
     // 旋转屏幕时系统重建 Activity，但同一任务的 ViewModel 仍然可用。
     private val editor by lazy { ViewModelProvider(this)[EditorModel::class.java] }
 
@@ -29,7 +33,11 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         val example = takeFirstLaunchLink()
         if (!editor.restoreFrom(savedInstanceState)) {
-            if (example != null) editor.changeLink(example) else receive(intent)
+            when {
+                intent?.action != Intent.ACTION_MAIN -> receive(intent)
+                editor.autoPaste -> pendingAutoPaste = true
+                example != null -> editor.changeLink(example)
+            }
         }
 
         // 只有页面真正回到前台时才启动系统分享，避免在后台打断用户正在做的事。
@@ -76,8 +84,19 @@ class MainActivity : ComponentActivity() {
     /** 页面已经处于前台时，新的分享不会再经过 onCreate，必须在这里接收。 */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        pendingAutoPaste = false
         setIntent(intent)
         receive(intent)
+    }
+
+    /** 启动时等窗口获得焦点再读取一次，切回前台不重复读取。 */
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus || !pendingAutoPaste) return
+        pendingAutoPaste = false
+        if (editor.autoPaste && editor.state.link.isEmpty()) {
+            Spotify.clipboardUrl(clipboardText())?.let(editor::changeLink)
+        }
     }
 
     /** 请求编辑器保存轻量状态，系统回收进程后可恢复链接、歌单版式、范围和自选底色。 */
@@ -110,10 +129,10 @@ class MainActivity : ComponentActivity() {
             type = ImageOutput.MIME
             putExtra(Intent.EXTRA_STREAM, event.uri)
             putExtra(Intent.EXTRA_TEXT, event.snapshot.url)
-            clipData = ClipData.newUri(contentResolver, editor.language["Spotify 分享图"], event.uri)
+            clipData = ClipData.newUri(contentResolver, editor.language[TextKey.SPOTIFY_IMAGE], event.uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        launchExternal(Intent.createChooser(send, editor.language["分享图片"]))
+        launchExternal(Intent.createChooser(send, editor.language[TextKey.SHARE_IMAGE]))
     }
 
     /** 统一处理设备上没有目标应用、系统策略禁止跳转两种常见情况。 */
@@ -121,9 +140,9 @@ class MainActivity : ComponentActivity() {
         try {
             startActivity(target)
         } catch (_: ActivityNotFoundException) {
-            notifyUser("手机上没有能处理此操作的应用。")
+            notifyUser(TextKey.NO_APP.id)
         } catch (_: SecurityException) {
-            notifyUser("系统没有允许此次操作，请稍后重试。")
+            notifyUser(TextKey.ACTION_BLOCKED.id)
         }
     }
 

@@ -1,5 +1,8 @@
 package app.share2image.windows
 
+import app.share2image.core.TextKey
+import app.share2image.core.UiLanguage
+
 import androidx.compose.ui.awt.ComposeWindow
 import java.awt.Color
 import java.awt.Dimension
@@ -22,7 +25,7 @@ import kotlin.math.roundToInt
 private object NativeTitleBar {
     init {
         val directory = Path.of(checkNotNull(System.getProperty("skiko.library.path")))
-        require(directory.isAbsolute) { "缺少应用程序目录" }
+        require(directory.isAbsolute) { TextKey.APP_DIR_MISSING.id }
         // Share2Image.exe 的内嵌清单提供 WinRT 激活映射。先从 EXE 所在目录加载同版运行时。
         System.load(directory.parent.resolve("Microsoft.WindowsAppRuntime.dll").toString())
         System.load(directory.resolve("TitleBridge.dll").toString())
@@ -47,7 +50,9 @@ internal data class CaptionLayout(val height: Int, val left: Int, val right: Int
 }
 
 /** 让 Skia 的子窗口从标题栏下方开始。标题栏只画应用标识和设置，三键由 Windows 覆盖绘制。 */
-internal class WindowTitleBar(private val frame: ComposeWindow, openSettings: () -> Unit) : JMenuBar() {
+internal class WindowTitleBar(
+    private val frame: ComposeWindow, private var language: UiLanguage, openSettings: () -> Unit
+) : JMenuBar() {
     private var layoutInfo = CaptionLayout(0, 0, 0, 0)
     private var dark = false
     private var attached = false
@@ -89,7 +94,7 @@ internal class WindowTitleBar(private val frame: ComposeWindow, openSettings: ()
         gear.font = Font("Segoe Fluent Icons", Font.PLAIN, 16).let {
             if (it.canDisplay('\uE713')) it else Font("Segoe MDL2 Assets", Font.PLAIN, 16)
         }
-        setSettingsLabel("设置")
+        updateLanguage(language)
         gear.isRolloverEnabled = true
         gear.addActionListener { openSettings() }
         add(gear)
@@ -146,8 +151,18 @@ internal class WindowTitleBar(private val frame: ComposeWindow, openSettings: ()
         })
     }
 
+    /** 设置页使用页面内的返回按钮，隐藏齿轮并将键盘焦点交给内容区。 */
+    fun showSettingsButton(visible: Boolean) {
+        if (gear.isVisible == visible) return
+        gear.isVisible = visible
+        if (!visible) frame.contentPane.requestFocusInWindow()
+        repaint()
+    }
+
     /** 同步更新设置按钮的悬停提示和读屏名称。 */
-    fun setSettingsLabel(label: String) {
+    fun updateLanguage(value: UiLanguage) {
+        language = value
+        val label = value[TextKey.SETTINGS]
         gear.toolTipText = label
         gear.accessibleContext.accessibleName = label
     }
@@ -171,7 +186,7 @@ internal class WindowTitleBar(private val frame: ComposeWindow, openSettings: ()
                     refresh()
                 } catch (problem: IllegalStateException) {
                     failed = true
-                    reportTitleBarError(frame, problem)
+                    reportTitleBarError(frame, problem, language)
                 }
             }
         }
@@ -180,8 +195,8 @@ internal class WindowTitleBar(private val frame: ComposeWindow, openSettings: ()
     /** 更新 SDK 的命中区域后再排列 Swing 按钮。 */
     private fun refresh() {
         val handle = frame.windowHandle
-        check(handle != 0L) { "无法定位窗口句柄" }
-        val metrics = checkNotNull(NativeTitleBar.sync(handle, !attached, dark)) { "无法绑定 AWT 窗口" }
+        check(handle != 0L) { TextKey.WINDOW_HANDLE.id }
+        val metrics = checkNotNull(NativeTitleBar.sync(handle, !attached, dark)) { TextKey.WINDOW_ATTACH.id }
         val next = CaptionLayout.fromPixels(metrics)
         if (next != layoutInfo) {
             layoutInfo = next
@@ -193,13 +208,14 @@ internal class WindowTitleBar(private val frame: ComposeWindow, openSettings: ()
 }
 
 /** 原生初始化失败时说明实际故障，避免悄悄切换到模拟按钮。 */
-internal fun reportTitleBarError(owner: ComposeWindow?, problem: Throwable) {
+internal fun reportTitleBarError(owner: ComposeWindow?, problem: Throwable, lang: UiLanguage) {
     val cause = problem.cause ?: problem
     val advice = when {
         cause is UnsatisfiedLinkError || cause.message?.startsWith("GetWindowIdFromWindow") == true ->
-            "请完整解压或重新安装 Share2Image，保留随附的运行时文件。"
-        else -> "请检查系统是否支持原生标题栏，并重新启动应用。"
+            TextKey.TITLEBAR_REINSTALL
+        else -> TextKey.TITLEBAR_RESTART
     }
-    JOptionPane.showMessageDialog(owner, "原生标题栏加载失败。\n$advice\n\n${cause.message}",
+    val details = cause.message?.let(lang::message) ?: cause.javaClass.simpleName
+    JOptionPane.showMessageDialog(owner, lang[TextKey.TITLEBAR_FAILED] + "\n" + lang[advice] + "\n\n" + details,
         "Share2Image", JOptionPane.ERROR_MESSAGE)
 }

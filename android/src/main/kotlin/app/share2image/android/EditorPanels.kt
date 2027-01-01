@@ -5,6 +5,7 @@
 
 package app.share2image.android
 
+import app.share2image.core.TextKey
 import android.widget.Toast
 import app.share2image.core.UiLanguage
 import androidx.compose.foundation.border
@@ -12,6 +13,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -59,14 +61,14 @@ internal fun ColorSheet(
             Modifier.verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(lang["底图颜色"], style = MaterialTheme.typography.titleLarge)
+            Text(lang[TextKey.BACKGROUND_COLOR], style = MaterialTheme.typography.titleLarge)
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                val label = if (trial == 0) lang["自动推荐"] else lang["当前选择"]
+                val label = if (trial == 0) lang[TextKey.RECOMMENDED] else lang[TextKey.SELECTED]
                 val tint = palette.getOrNull(trial) ?: palette.first()
                 Text("$label · ${displayHex(tint)}", modifier = Modifier.padding(vertical = 12.dp),
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 TextButton(onClick = { onTrial(0) }) {
-                    Text(lang["自动取色"], style = MaterialTheme.typography.labelLarge)
+                    Text(lang[TextKey.AUTO_COLOR], style = MaterialTheme.typography.labelLarge)
                 }
             }
             FlowRow(
@@ -79,7 +81,7 @@ internal fun ColorSheet(
                     val ring = if (trial == index) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, shape)
                         else Modifier
                     // 视觉色块小于点击区域。保留至少 48dp 的触控空间，并为读屏服务提供色号。
-                    val label = (if (index == 0) lang["自动推荐色，"] else lang["候选色，"]) + displayHex(tint)
+                    val label = (if (index == 0) lang[TextKey.RECOMMENDED_PREFIX] else lang[TextKey.OPTION_PREFIX]) + displayHex(tint)
                     Box(
                         Modifier.size(48.dp).then(ring)
                             .selectable(trial == index, role = Role.RadioButton, onClick = { onTrial(index) })
@@ -90,10 +92,10 @@ internal fun ColorSheet(
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 TextButton(onClick = onCancel) {
-                    Text(lang["取消"], style = MaterialTheme.typography.labelLarge)
+                    Text(lang[TextKey.CANCEL], style = MaterialTheme.typography.labelLarge)
                 }
                 Button(onClick = onApply) {
-                    Text(lang["确定"], style = MaterialTheme.typography.labelLarge)
+                    Text(lang[TextKey.APPLY], style = MaterialTheme.typography.labelLarge)
                 }
             }
         }
@@ -109,21 +111,21 @@ internal fun ExportSheet(request: RenderRequest, onCancel: () -> Unit, onPick: (
             Modifier.verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(lang["导出 PNG"], style = MaterialTheme.typography.titleLarge)
+            Text(lang[TextKey.EXPORT_PNG], style = MaterialTheme.typography.titleLarge)
             Text("${lang[request.frame.label]} · ${request.frame.dimensions(request.layout)}",
                 style = MaterialTheme.typography.bodyMedium)
-            Text(lang["请仅导出你有权使用的内容"], style = MaterialTheme.typography.bodyMedium,
+            Text(lang[TextKey.COPYRIGHT_HINT], style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             Destination.entries.forEach { destination ->
                 val saving = destination == Destination.GALLERY
                 FilledTonalButton(onClick = { onPick(destination) }, modifier = Modifier.fillMaxWidth()) {
                     Icon(painterResource(if (saving) R.drawable.ic_save else R.drawable.ic_share), null)
                     Spacer(Modifier.width(12.dp))
-                    Text(if (saving) lang["保存到相册"] else lang["分享图片"], style = MaterialTheme.typography.labelLarge)
+                    Text(if (saving) lang[TextKey.SAVE_GALLERY] else lang[TextKey.SHARE_IMAGE], style = MaterialTheme.typography.labelLarge)
                 }
             }
             TextButton(onClick = onCancel, modifier = Modifier.align(Alignment.End)) {
-                Text(lang["取消"], style = MaterialTheme.typography.labelLarge)
+                Text(lang[TextKey.CANCEL], style = MaterialTheme.typography.labelLarge)
             }
         }
     }
@@ -133,14 +135,15 @@ internal fun ExportSheet(request: RenderRequest, onCancel: () -> Unit, onPick: (
 @Composable
 internal fun SettingsPage(
     modifier: Modifier, current: Appearance, select: (Appearance) -> Unit,
-    proxyAddress: String, saveProxy: (String) -> Unit, selectLanguage: (UiLanguage) -> Unit
+    proxyAddress: String, saveProxy: (String) -> Unit, selectLanguage: (UiLanguage) -> Unit,
+    autoPaste: Boolean, changeAutoPaste: (Boolean) -> Unit
 ) {
     val lang = LocalLanguage.current
     Column(
         modifier.verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text(lang["语言"], style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+        Text(lang[TextKey.LANGUAGE], style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
         ElevatedCard(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge) {
             Column(Modifier.fillMaxWidth().selectableGroup()) {
                 UiLanguage.entries.forEach { option ->
@@ -156,7 +159,17 @@ internal fun SettingsPage(
                 }
             }
         }
-        Text(lang["外观"], style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+        ElevatedCard(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge) {
+            Row(
+                Modifier.fillMaxWidth().toggleable(autoPaste, role = Role.Switch, onValueChange = changeAutoPaste)
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(lang[TextKey.LINK_AUTO_PASTE], Modifier.weight(1f).padding(end = 12.dp))
+                Switch(checked = autoPaste, onCheckedChange = null)
+            }
+        }
+        Text(lang[TextKey.APPEARANCE], style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
         ElevatedCard(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge) {
             Column(Modifier.fillMaxWidth().selectableGroup()) {
                 Appearance.entries.forEach { choice ->
@@ -172,20 +185,20 @@ internal fun SettingsPage(
                 }
             }
         }
-        Text(lang["网络"], style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+        Text(lang[TextKey.NETWORK], style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
         ProxySettings(proxyAddress, saveProxy)
-        Text(lang["导出"], style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+        Text(lang[TextKey.EXPORT], style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
         ElevatedCard(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(lang["图片格式"], style = MaterialTheme.typography.bodyLarge)
+                Text(lang[TextKey.IMAGE_FORMAT], style = MaterialTheme.typography.bodyLarge)
                 Text("PNG", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 HorizontalDivider()
-                Text(lang["保存位置"], style = MaterialTheme.typography.bodyLarge)
+                Text(lang[TextKey.SAVE_LOCATION], style = MaterialTheme.typography.bodyLarge)
                 Text(ImageOutput.directory, style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        Text(lang["关于 Share2Image"], style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+        Text(lang[TextKey.ABOUT], style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
         ProjectCard()
     }
 }
@@ -198,8 +211,8 @@ private fun ProxySettings(address: String, save: (String) -> Unit) {
     ElevatedCard(onClick = { editing = true }, modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.extraLarge) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(lang["HTTP 代理"], style = MaterialTheme.typography.bodyLarge)
-            Text(address.ifBlank { lang["跟随系统"] }, style = MaterialTheme.typography.bodyMedium,
+            Text(lang[TextKey.PROXY], style = MaterialTheme.typography.bodyLarge)
+            Text(address.ifBlank { lang[TextKey.SYSTEM_DEFAULT] }, style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
@@ -208,22 +221,22 @@ private fun ProxySettings(address: String, save: (String) -> Unit) {
         val invalid = remember(draft) { runCatching { HttpProxy.parse(draft) }.exceptionOrNull()?.message }
         AlertDialog(
             onDismissRequest = { editing = false },
-            title = { Text(lang["HTTP 代理"]) },
+            title = { Text(lang[TextKey.PROXY]) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     OutlinedTextField(
                         value = draft, onValueChange = { draft = it }, singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                        label = { Text(lang["地址和端口"]) },
+                        label = { Text(lang[TextKey.PROXY_ADDRESS]) },
                         isError = invalid != null, modifier = Modifier.fillMaxWidth(),
-                        supportingText = { Text(invalid?.let(lang::message) ?: lang["留空跟随系统。保存后从下一次加载开始生效。"]) }
+                        supportingText = { Text(invalid?.let(lang::message) ?: lang[TextKey.PROXY_HINT]) }
                     )
                 }
             },
             confirmButton = {
-                TextButton(enabled = invalid == null, onClick = { save(draft); editing = false }) { Text(lang["保存"]) }
+                TextButton(enabled = invalid == null, onClick = { save(draft); editing = false }) { Text(lang[TextKey.SAVE]) }
             },
-            dismissButton = { TextButton(onClick = { editing = false }) { Text(lang["取消"]) } }
+            dismissButton = { TextButton(onClick = { editing = false }) { Text(lang[TextKey.CANCEL]) } }
         )
     }
 }
@@ -239,11 +252,11 @@ private fun ProjectCard() {
             if (index > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp))
             Row(
                 modifier = Modifier.fillMaxWidth()
-                    .clickable(role = Role.Button, onClickLabel = if (lang == UiLanguage.ENGLISH) "Open ${lang[link.label]} link" else "打开${link.label}链接") {
+                    .clickable(role = Role.Button, onClickLabel = lang.format(TextKey.OPEN_LINK, lang[link.label])) {
                         try {
                             uriHandler.openUri(link.url)
                         } catch (_: RuntimeException) {
-                            Toast.makeText(context, lang["无法打开链接，请检查是否已启用浏览器。"], Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, lang[TextKey.BROWSER_MOBILE], Toast.LENGTH_SHORT).show()
                         }
                     }
                     .padding(horizontal = 16.dp, vertical = 12.dp),

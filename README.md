@@ -12,11 +12,11 @@
 
 <p align="center">
   把 Spotify 歌曲、专辑或歌单链接变成 PNG 分享卡。<br>
-  <strong>v1.0.2-Release · Windows 10 / 11 x64 · Android 10+</strong>
+  <strong>v1.0.3-Release · Windows 10 / 11 x64 · Android 10+</strong>
 </p>
 
 <p align="center">
-  <a href="https://github.com/39Asterisk/Spotify-Share2Image/releases/tag/v1.0.2-release">下载 v1.0.2 正式版</a> ·
+  <a href="https://github.com/39Asterisk/Spotify-Share2Image/releases/tag/v1.0.3-release">下载 v1.0.3 正式版</a> ·
   <a href="#发布文件">发布文件</a> ·
   <a href="#版本记录">版本记录</a> ·
   <a href="#快速开始">快速开始</a> ·
@@ -43,24 +43,28 @@
 
 ## 发布文件
 
-v1.0.2 支持在 Windows 和 Android 上切换简体中文与英语。Windows 新增「导出至剪贴板」，可直接粘贴图片；原「导出 PNG」按钮更名为「另存为PNG」。
+**v1.0.3 新增**链接栏粘贴按钮和可选的「启动时自动粘贴」。Windows 设置页现在直接在主窗口内打开，返回后保留当前预览、版式和选色。
 
 **Android 用户从 Beta 3 或更早版本升级时，请先保存需要的内容，再卸载旧版并安装正式版。** 旧版使用调试证书，无法直接覆盖安装。卸载会清除外观设置等应用私有数据。后续 Beta 和正式版共用同一把发布密钥，可正常覆盖升级。
 
-| 平台 | 下载 v1.0.2-Release | 说明 |
+| 平台 | 下载 v1.0.3-Release | 说明 |
 | --- | --- | --- |
-| Windows 安装版 | [Spotify-Share2Image_v1.0.2-Release_Windows-x64-Installer.exe](https://github.com/39Asterisk/Spotify-Share2Image/releases/download/v1.0.2-release/Spotify-Share2Image_v1.0.2-Release_Windows-x64-Installer.exe) | 含编辑器和 Java 运行时，可将 `ssti` 添加到用户 PATH |
-| Windows 便携版 | [Spotify-Share2Image_v1.0.2-Release_Windows-x64-Portable.zip](https://github.com/39Asterisk/Spotify-Share2Image/releases/download/v1.0.2-release/Spotify-Share2Image_v1.0.2-Release_Windows-x64-Portable.zip) | 完整解压后运行，内含 `Share2Image.exe`、`ssti.exe` 和 Java 运行时 |
-| Android 10 及以上 | [Spotify-Share2Image_v1.0.2-Release_Android-Universal.apk](https://github.com/39Asterisk/Spotify-Share2Image/releases/download/v1.0.2-release/Spotify-Share2Image_v1.0.2-Release_Android-Universal.apk) | 通用 APK，版本码 7，支持粘贴链接及接收 Spotify 分享 |
-| 源码 | [Spotify-Share2Image_v1.0.2-Release_Source.zip](https://github.com/39Asterisk/Spotify-Share2Image/releases/download/v1.0.2-release/Spotify-Share2Image_v1.0.2-Release_Source.zip) | 与[正式版标签](https://github.com/39Asterisk/Spotify-Share2Image/tree/v1.0.2-release)对应的源码快照 |
+| Windows 安装版 | [Spotify-Share2Image_v1.0.3-Release_Windows-x64-Installer.exe](https://github.com/39Asterisk/Spotify-Share2Image/releases/download/v1.0.3-release/Spotify-Share2Image_v1.0.3-Release_Windows-x64-Installer.exe) | 含编辑器和 Java 运行时，可将 `ssti` 添加到用户 PATH |
+| Windows 便携版 | [Spotify-Share2Image_v1.0.3-Release_Windows-x64-Portable.zip](https://github.com/39Asterisk/Spotify-Share2Image/releases/download/v1.0.3-release/Spotify-Share2Image_v1.0.3-Release_Windows-x64-Portable.zip) | 完整解压后运行，内含 `Share2Image.exe`、`ssti.exe` 和 Java 运行时 |
+| Android 10 及以上 | [Spotify-Share2Image_v1.0.3-Release_Android-Universal.apk](https://github.com/39Asterisk/Spotify-Share2Image/releases/download/v1.0.3-release/Spotify-Share2Image_v1.0.3-Release_Android-Universal.apk) | 通用 APK，版本码 8，支持粘贴链接及接收 Spotify 分享 |
+| 源码 | [Spotify-Share2Image_v1.0.3-Release_Source.zip](https://github.com/39Asterisk/Spotify-Share2Image/releases/download/v1.0.3-release/Spotify-Share2Image_v1.0.3-Release_Source.zip) | 与[正式版标签](https://github.com/39Asterisk/Spotify-Share2Image/tree/v1.0.3-release)对应的源码快照 |
 
-下载后可用 [SHA256SUMS.txt](https://github.com/39Asterisk/Spotify-Share2Image/releases/download/v1.0.2-release/SHA256SUMS.txt) 核对以上四个文件。Windows 程序未做代码签名。
+下载后可用 [SHA256SUMS.txt](https://github.com/39Asterisk/Spotify-Share2Image/releases/download/v1.0.3-release/SHA256SUMS.txt) 核对以上四个文件。Windows 程序未做代码签名。
 
 ## 快速开始
 
-在「设置 → 语言」中选择简体中文或 English。Android 选中即生效，Windows 点击「保存」后生效。两端会分别记住选择。切换语言时保留当前链接、版式和选色。歌单署名随语言切换，曲名和作者名保留原文。
+在「设置 → 语言」中选择简体中文或 English。选中后立即生效，每台设备会记住自己的选择。切换语言时保留当前链接、版式和选色。歌单署名随语言切换，曲名和作者名保留原文。
 
-**English** · [Read the English guide](README.en.md). To switch the app to English, open **设置 → 语言** and choose **English**. On Windows, click **Save**.
+**English** · [Read the English guide](README.en.md). To switch the app to English, open **设置 → 语言** and choose **English**.
+
+**粘贴和清空链接。** 链接栏为空时，点击右侧的剪贴板图标即可粘贴。有内容时，点击同一位置的 × 清空输入。
+
+**启动时自动粘贴**默认关闭。开启后，应用启动时检查一次剪贴板，只有识别到单条有效的 Spotify 链接才会自动填入并加载预览。Android 会优先恢复编辑内容或接收外部分享，从后台切回时不会重复读取。
 
 Windows 和 Android 均支持在「设置 → 网络」中配置 HTTP 代理。
 
@@ -70,7 +74,7 @@ Windows 和 Android 均支持在「设置 → 网络」中配置 HTTP 代理。
 2. 在「分享链接」中粘贴完整网址。歌单可在「曲目列表」和「封面卡片」之间切换。选择「带底图」或「仅卡片」并检查预览。
 3. 点击「导出至剪贴板」可直接复制图片。要保存文件，点击「另存为PNG」并选择文件夹。若文件重名，程序会依次追加 `-2`、`-3`，保留已有图片。
 
-Windows 编辑器将标题栏与应用顶部合为一行。点击最小化按钮左侧的齿轮可打开设置。安装版和便携版均自带 Windows App Runtime 1.8.12 x64 和 Java 21 运行时，无需另装。图形界面仍需系统支持原生标题栏自定义。
+Windows 编辑器将标题栏与应用顶部合为一行。点击最小化按钮左侧的齿轮进入设置页，点击返回箭头或按 Esc 回到编辑器。语言和开关自动保存，HTTP 代理单独保存。安装版和便携版均自带 Windows App Runtime 1.8.12 x64 和 Java 21 运行时，无需另装。图形界面仍需系统支持原生标题栏自定义。
 
 首次成功打开图形界面时会填入《千本桜》的分享链接并加载预览。同一 Windows 用户的安装版与免安装版共用这次启动记录。清空后再打开不会回填，运行 `ssti` 也不会消耗这次机会。
 
@@ -89,7 +93,7 @@ ssti --cover https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M
 
 歌单默认导出曲目列表，也可以在网址前写 `--list` 或 `--cover` 选择列表或封面。歌曲和专辑直接使用 `ssti URL`。
 
-- **只导出卡片**。在桌面编辑器右上角打开「设置」，勾选「仅导出卡片」并保存。之后仍使用 `ssti URL`。编辑器中的临时选色和导出范围不会改变命令行偏好。
+- **只导出卡片**。在桌面编辑器右上角打开「设置」，开启「仅导出卡片」。之后仍使用 `ssti URL`。编辑器中的临时选色和导出范围不会改变命令行偏好。
 - **链接含有分享参数**。直接粘贴到图形界面即可。命令行无引号调用时，删去 `?` 及后面的内容，避免终端把 `&` 当成控制符。
 - **脚本调用**。成功返回 `0`，获取内容、渲染、配置或保存失败返回 `1`，参数或链接错误返回 `2`。失败原因和版式回退提示写入标准错误流。
 
@@ -140,6 +144,7 @@ Android Release 构建和签名步骤见[构建与维护指南](docs/implementat
 
 | 发布说明与下载 | 应用版本 | 对应文档 | 原始构建提交 | 主要变化 |
 | --- | --- | --- | --- | --- |
+| [v1.0.3-Release](https://github.com/39Asterisk/Spotify-Share2Image/releases/tag/v1.0.3-release) | `1.0.3-Release` | [正式版使用说明](https://github.com/39Asterisk/Spotify-Share2Image/blob/v1.0.3-release/README.md) | [v1.0.3-release](https://github.com/39Asterisk/Spotify-Share2Image/tree/v1.0.3-release) | 双端新增粘贴按钮和可选的启动自动粘贴，Windows 设置改为窗口内页面 |
 | [v1.0.2-Release](https://github.com/39Asterisk/Spotify-Share2Image/releases/tag/v1.0.2-release) | `1.0.2-Release` | [正式版使用说明](https://github.com/39Asterisk/Spotify-Share2Image/blob/v1.0.2-release/README.md) | [v1.0.2-release](https://github.com/39Asterisk/Spotify-Share2Image/tree/v1.0.2-release) | 双端支持中英文切换，Windows 可复制图片到剪贴板 |
 | [v1.0.1-Release](https://github.com/39Asterisk/Spotify-Share2Image/releases/tag/v1.0.1-release) | `1.0.1-Release` | [正式版使用说明](https://github.com/39Asterisk/Spotify-Share2Image/blob/v1.0.1-release/README.md) | [v1.0.1-release](https://github.com/39Asterisk/Spotify-Share2Image/tree/v1.0.1-release) | Windows 和 Android 支持 HTTP 代理 |
 | [v1.0.0-Release](https://github.com/39Asterisk/Spotify-Share2Image/releases/tag/v1.0.0-release) | `1.0.0-Release` | [正式版使用说明](https://github.com/39Asterisk/Spotify-Share2Image/blob/v1.0.0-release/README.md) | [v1.0.0-release](https://github.com/39Asterisk/Spotify-Share2Image/tree/v1.0.0-release) | GitHub Actions 自动签署 Android 发布包，修复「导出 PNG」按钮的读屏名称 |

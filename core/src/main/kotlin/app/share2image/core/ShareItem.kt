@@ -23,8 +23,8 @@ internal fun layoutFor(resource: SpotifyLink?, preference: CardLayout? = null, h
     if (resource is SpotifyLink.Playlist && hasRows) preference ?: CardLayout.LIST else CardLayout.COVER
 
 /** 版式决定内容，导出范围决定是否带外框。同一处计算预览与导出实际使用的像素尺寸。 */
-enum class CardLayout(val label: String) {
-    COVER("封面卡片"), LIST("曲目列表");
+enum class CardLayout(val label: TextKey) {
+    COVER(TextKey.COVER_CARD), LIST(TextKey.TRACK_LIST);
 
     /** 两种整图都宽 1080 像素，仅卡片时使用各自的内卡尺寸。 */
     fun width(cardOnly: Boolean): Int = when {

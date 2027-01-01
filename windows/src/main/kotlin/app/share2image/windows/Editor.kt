@@ -1,5 +1,6 @@
 package app.share2image.windows
 
+import app.share2image.core.TextKey
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -158,7 +159,7 @@ class Editor(
                     if (debounce) delay(300)
                     val loaded = runInterruptible(loader) {
                         val data = resolve(key)
-                        require(data.link.url == key.url) { "返回的内容与输入链接不一致。" }
+                        require(data.link.url == key.url) { TextKey.WRONG_LINK.id }
                         Artwork(data).also { pendingArt = it }
                     }
                     cover = loaded.coverBitmap().asComposeImageBitmap()
@@ -232,7 +233,7 @@ class Editor(
                 throw e
             } catch (e: Exception) {
                 if (image === snapshot) message = if (target == Destination.CLIPBOARD)
-                    "无法将图片复制到剪贴板，请重试。" else failureText(e)
+                    TextKey.COPY_ERROR.id else failureText(e)
             } finally {
                 destination = null
             }
@@ -251,7 +252,7 @@ class Editor(
                     else desktop.browse(URI(current.link.url))
                 }
             } catch (e: Exception) {
-                if (isActive && item === current) message = "无法打开目标，请检查 Windows 默认应用。"
+                if (isActive && item === current) message = TextKey.OPEN_ERROR.id
             }
         }
     }

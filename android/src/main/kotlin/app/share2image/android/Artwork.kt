@@ -1,5 +1,6 @@
 package app.share2image.android
 
+import app.share2image.core.TextKey
 import android.content.res.Resources
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -74,8 +75,8 @@ internal object Artwork {
 
     /** 主封面必须有效。只为能显示列表的歌单解码头像和前四行缩略图。 */
     fun decode(item: ShareItem): DecodedItem {
-        require(item.title.isNotBlank() && item.subtitle.isNotBlank()) { "缺少标题或作者信息。" }
-        require(item.title.length <= 1024 && item.subtitle.length <= 1024) { "分享信息超出可处理长度。" }
+        require(item.title.isNotBlank() && item.subtitle.isNotBlank()) { TextKey.MISSING_METADATA.id }
+        require(item.title.length <= 1024 && item.subtitle.length <= 1024) { TextKey.METADATA_LENGTH.id }
         val cover = decodeImage(item.cover, MAX_DECODED_EDGE)
         val tracks = if (item.canList) item.tracks.take(ListGeometry.MAX_TRACKS).map { row ->
             DecodedTrack(row.title, row.artist, thumbnail(row.cover, ListGeometry.THUMB))
@@ -96,13 +97,13 @@ internal object Artwork {
 
     /** 先从文件头检查尺寸，再按用途解码到受控大小，避免小文件解压成异常大的位图。 */
     private fun decodeImage(bytes: ByteArray, maxEdge: Int): Bitmap {
-        require(bytes.size in 1..(8 * 1024 * 1024)) { "封面文件无效或体积过大。" }
+        require(bytes.size in 1..(8 * 1024 * 1024)) { TextKey.COVER_FILE.id }
         val source = ImageDecoder.createSource(ByteBuffer.wrap(bytes))
         val image = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
             val w = info.size.width
             val h = info.size.height
             require(w in 1..MAX_SOURCE_EDGE && h in 1..MAX_SOURCE_EDGE && w.toLong() * h <= 40_000_000L) {
-                "原始封面尺寸超出安全范围。"
+                TextKey.COVER_SIZE.id
             }
             // 软件位图既可以读取像素，也可以在后台 Canvas 内再次绘制。
             decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
@@ -114,7 +115,7 @@ internal object Artwork {
                     (h * scale).roundToInt().coerceAtLeast(1))
             }
         }
-        require(hasVisiblePixels(image)) { "封面完全透明，无法生成分享卡。" }
+        require(hasVisiblePixels(image)) { TextKey.COVER_TRANSPARENT.id }
         return image
     }
 
@@ -147,10 +148,10 @@ internal object Artwork {
 
     /** 按指定范围生成一次完整图片。UI 等比缩小这张图，点击保存时直接把同一张图编码为 PNG。 */
     fun render(resources: Resources, request: RenderRequest): Bitmap {
-        require((request.frame == Frame.FULL) == (request.background != null)) { "底图状态与导出范围不匹配。" }
+        require((request.frame == Frame.FULL) == (request.background != null)) { TextKey.BACKGROUND_MISMATCH.id }
         val list = request.layout == CardLayout.LIST
         require(!list || (request.item.link is SpotifyLink.Playlist && request.item.tracks.isNotEmpty())) {
-            "没有可展示的歌单曲目，请选择封面卡片。"
+            TextKey.NO_TRACKS.id
         }
         val output = createBitmap(request.width, request.height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(output)
@@ -222,7 +223,7 @@ internal object Artwork {
             }
             return
         }
-        throw IllegalArgumentException("标题或作者名称过长，当前版式放不下完整文字。")
+        throw IllegalArgumentException(TextKey.TITLE_LAYOUT.id)
     }
 
     /** 交给 Android 的文字排版引擎处理中文、组合字符、表情和从右到左的语言。 */
@@ -253,7 +254,7 @@ internal object Artwork {
             inScaled = false
         }
         return requireNotNull(BitmapFactory.decodeResource(resources, R.drawable.spotify_brand, options)) {
-            "无法读取应用内置标识。"
+            TextKey.LOGO_LOAD.id
         }.also { brandLogo = it }
     }
 

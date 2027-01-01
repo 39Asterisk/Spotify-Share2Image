@@ -5,6 +5,7 @@
 .DESCRIPTION
     使用独立程序副本和空白配置，跳过首次启动示例。只向测试窗口发送 Win32 消息，不操作鼠标。
     确认窗口进程从副本根目录加载 Windows App Runtime。传入 -Verbose 可查看模块实际路径。
+    失败时在 .build/qa/window-failure-* 保留阶段、退出状态、进程输出和可用的 JVM 崩溃日志。
 #>
 [CmdletBinding()]
 param([switch] $Screenshots, [string] $Image)
@@ -26,6 +27,10 @@ $copy = Join-Path $run 'Share2Image'
 $exe = Join-Path $copy 'Share2Image.exe'
 $localData = Join-Path $run 'local'
 $launcher = $app = $window = $null
+$stdout = $stderr = $null
+$diagnostics = $null
+$phase = '启动'
+$clock = [Diagnostics.Stopwatch]::StartNew()
 $required = @('Microsoft.WindowsAppRuntime.dll', 'Microsoft.UI.Windowing.dll', 'Microsoft.UI.Windowing.Core.dll', 'CoreMessagingXP.dll',
     'Microsoft.UI.Input.dll', 'Microsoft.Internal.FrameworkUdk.dll')
 
@@ -66,15 +71,24 @@ function Save-ShareImageWindow([string] $name) {
     } finally { $bitmap.Dispose() }
 }
 
+# 检查退出码，正常退出但未完成测试也算失败，不能直接认定程序崩溃。
+function Assert-ShareImageRunning([string] $stage) {
+    if (!$app.HasExited) { return }
+    $code = $app.ExitCode
+    if ($code -eq 0) { throw "$stage 测试未完成，窗口进程已提前退出（退出码 0）。" }
+    throw "$stage 窗口进程异常退出，退出码 $code (0x$($code.ToString('X8')))！"
+}
+
 # 等待系统动画与标题栏布局同步。首次启动较慢时也要等到实际命中区就绪。
 function Assert-ShareImageWindow([string] $name, [int] $command = 0) {
-    if ($app.HasExited) { throw '测试窗口进程提前退出。' }
+    $script:phase = $name
+    Assert-ShareImageRunning $name
     if ($command) { $window.Command($command) }
     if ($name -eq 'narrow') { $window.Narrow() }
     Start-Sleep -Milliseconds 800
     $timer = [Diagnostics.Stopwatch]::StartNew()
     while ($true) {
-        if ($app.HasExited) { throw '测试窗口进程提前退出。' }
+        Assert-ShareImageRunning $name
         try {
             $result = $window.Inspect(($name -eq 'maximized'), ($name -eq 'minimized'), ($name -eq 'narrow'))
             break
@@ -109,12 +123,19 @@ try {
     [void](New-Item -ItemType File -Path "$localData/Share2Image/gui.launched")
     $start = [Diagnostics.ProcessStartInfo]::new($exe)
     $start.UseShellExecute = $false
+    $start.RedirectStandardOutput = $true
+    $start.RedirectStandardError = $true
+    $start.StandardOutputEncoding = $start.StandardErrorEncoding = [Text.Encoding]::UTF8
     $start.WorkingDirectory = $copy
     $start.Environment['LOCALAPPDATA'] = $localData
     # 仅测试进程使用系统基础搜索路径，避免从开发机 PATH 中找到额外的 SDK 或工具链 DLL。
     $start.Environment['PATH'] = "$env:SystemRoot\System32;$env:SystemRoot"
     $start.WindowStyle = [Diagnostics.ProcessWindowStyle]::Hidden
+    $clock.Restart()
     $launcher = [Diagnostics.Process]::Start($start)
+    # 同时排空两个输出管道，避免测试副本因日志写满而卡住。
+    $stdout = $launcher.StandardOutput.ReadToEndAsync()
+    $stderr = $launcher.StandardError.ReadToEndAsync()
     for ($i = 0; $i -lt 150; $i++) {
         Start-Sleep -Milliseconds 200
         $app = Get-ShareImageWindowProcess | Where-Object {
@@ -126,6 +147,8 @@ try {
     if (!$app) { throw '30 秒内未找到测试副本的主窗口。' }
     # 在窗口关闭前持有进程句柄，退出后仍可核对这个子进程的退出码。
     [void]$app.Handle
+    $phase = '等待首次绘制'
+    Write-Verbose "启动器 PID=$($launcher.Id)，窗口 PID=$($app.Id)，发现窗口耗时 $($clock.ElapsedMilliseconds) ms"
     $window = [ShareImageWindowTest]::new($app.MainWindowHandle, $app.Id)
     Start-Sleep -Milliseconds 1300
     Assert-ShareImageWindow normal
@@ -136,6 +159,7 @@ try {
     Assert-ShareImageWindow reopened 0xf120
     Assert-ShareImageWindow narrow
     Assert-ShareImageRuntime $window.LoadedModules()
+    $phase = '系统关闭'
     $window.Command(0xf060)
     foreach ($process in $app, $launcher) {
         if (!$process.WaitForExit(10000) -or $process.ExitCode -ne 0) {
@@ -143,10 +167,35 @@ try {
         }
     }
     Write-Output "系统关闭通过，窗口进程 $($app.Id) 与启动器 $($launcher.Id) 均已正常退出。"
+} catch {
+    # 清理副本之前记录原始退出状态，避免将清理动作误判为崩溃。
+    $failure = $_
+    try {
+        $diagnostics = (New-Item -ItemType Directory -Path (Join-Path $qa "window-failure-$id")).FullName
+        $report = @(
+            "时间=$(Get-Date -Format o) 阶段=$phase 耗时=$($clock.ElapsedMilliseconds) ms"
+            $failure.Exception.Message
+            $failure.ScriptStackTrace
+            foreach ($process in $app, $launcher) {
+                if (!$process) { continue }
+                if ($process.HasExited) {
+                    "PID=$($process.Id) 退出码=$($process.ExitCode) (0x$($process.ExitCode.ToString('X8')))"
+                } else {
+                    $process.Refresh()
+                    "PID=$($process.Id) 仍在运行，当前主窗口句柄=$($process.MainWindowHandle)"
+                }
+            }
+        )
+        $report | Set-Content -LiteralPath "$diagnostics/status.txt" -Encoding utf8
+        Write-Warning "窗口测试失败，诊断目录 $diagnostics"
+    } catch {
+        Write-Warning "无法完整保存窗口诊断信息：$_"
+    }
+    throw $failure
 } finally {
     if ($oldDpi -ne [IntPtr]::Zero) { [void][ShareImageWindowTest]::SetThreadDpiAwarenessContext($oldDpi) }
     # 即便断言失败也只回收本次随机路径下的副本。先正常关闭，卡住时再结束该副本。
-    if ($window -and !$app.HasExited) {
+    if ($window -and !$app.HasExited -and $app.MainWindowHandle -ne [IntPtr]::Zero) {
         try { $window.Command(0xf060) } catch { Write-Warning $_ }
         [void]$app.WaitForExit(5000)
     }
@@ -155,9 +204,25 @@ try {
         foreach ($left in Get-ShareImageWindowProcess) {
             if (!$left.HasExited -and $left.Path -eq $exe) { $left.Kill(); [void]$left.WaitForExit(5000) }
         }
+        [void]$launcher.WaitForExit(2000)
         $launcher.Dispose()
     }
     if ($app) { $app.Dispose() }
+    # 只有启动器和窗口进程都释放句柄后才能读到管道末尾。
+    if ($diagnostics) {
+        try {
+            foreach ($stream in 'stdout', 'stderr') {
+                $task = if ($stream -eq 'stdout') { $stdout } else { $stderr }
+                if (!$task) { continue }
+                if (!$task.Wait(2000)) { Write-Warning "$stream 读取超时"; continue }
+                $task.Result | Set-Content -LiteralPath "$diagnostics/$stream.txt" -Encoding utf8
+            }
+            if (Test-Path -LiteralPath $copy) {
+                Get-ChildItem -LiteralPath $copy -File -Filter 'hs_err_pid*.log' |
+                    Copy-Item -Destination $diagnostics
+            }
+        } catch { Write-Warning "无法保存进程输出：$_" }
+    }
     # 完整路径与本次新建目录必须一致，禁止递归清理指向其他位置的目录链接。
     $target = Get-Item -LiteralPath $run
     if ($target.FullName -ne (Join-Path $qa "window-$id") -or $target.LinkType) { throw '测试目录已变化，停止清理。' }

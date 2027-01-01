@@ -1,5 +1,6 @@
 package app.share2image.android
 
+import app.share2image.core.TextKey
 import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
@@ -25,7 +26,7 @@ internal object ImageOutput {
     /** 把已经预览过的位图原样编码。PNG 是无损格式，质量参数不会降低画质。 */
     private fun encode(image: Bitmap, stream: OutputStream) {
         if (!image.compress(Bitmap.CompressFormat.PNG, 100, stream)) {
-            throw IOException("PNG 编码失败")
+            throw IOException(TextKey.PNG_FAILED.id)
         }
         stream.flush()
     }
@@ -41,17 +42,17 @@ internal object ImageOutput {
             put(MediaStore.Images.Media.IS_PENDING, 1)
         }
         val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
-            ?: throw IOException("系统无法创建相册图片")
+            ?: throw IOException(TextKey.GALLERY_CREATE.id)
 
         // 图片写完之前对其他应用不可见。只有流已成功关闭，才将它发布给相册。
         var published = false
         try {
             currentCoroutineContext().ensureActive()
-            val stream = resolver.openOutputStream(uri, "w") ?: throw IOException("无法打开相册文件")
+            val stream = resolver.openOutputStream(uri, "w") ?: throw IOException(TextKey.GALLERY_OPEN.id)
             stream.use { encode(image, it) }
             currentCoroutineContext().ensureActive()
             val complete = ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }
-            if (resolver.update(uri, complete, null, null) != 1) throw IOException("无法完成相册写入")
+            if (resolver.update(uri, complete, null, null) != 1) throw IOException(TextKey.GALLERY_WRITE.id)
             published = true
         } finally {
             // 只撤销本次 insert 产生的空条目。清理失败也不要覆盖原来的错误原因。
@@ -78,7 +79,7 @@ internal object ImageOutput {
     /** 使用随机文件名避免两次分享互相覆盖。返回 content:// 地址，不向接收方暴露本机路径。 */
     suspend fun prepareShare(context: Context, image: Bitmap, link: SpotifyLink): Uri {
         val folder = File(context.cacheDir, "share-images")
-        if (!folder.isDirectory && !folder.mkdirs()) throw IOException("无法创建图片缓存")
+        if (!folder.isDirectory && !folder.mkdirs()) throw IOException(TextKey.CACHE_CREATE.id)
         removeExpiredFiles(folder)
         val target = File(folder, "${link.id}-${UUID.randomUUID()}.${link.fileTag}.png")
         var ready = false

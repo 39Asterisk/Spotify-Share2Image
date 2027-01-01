@@ -24,9 +24,9 @@ internal class SharePage(html: String, link: SpotifyLink) {
                 raw.removePrefix("Listen to ").substringBeforeLast(" - Album by ").trim()
             } else raw
         }
-        if (title.isBlank() || title.length > 1024) throw IOException("缺少可用的名称，请检查分享链接和公开状态。")
+        if (title.isBlank() || title.length > 1024) throw IOException(TextKey.TITLE_MISSING.id)
         val image = first("og:image:secure_url", "og:image", "twitter:image")
-        if (image.isBlank()) throw IOException("分享页没有提供封面。")
+        if (image.isBlank()) throw IOException(TextKey.NO_COVER.id)
         coverUrl = PublicHttp.coverUri(image)
     }
 
@@ -41,14 +41,14 @@ internal class SharePage(html: String, link: SpotifyLink) {
             is SpotifyLink.Playlist -> "music.playlist"
         }
         if (link !is SpotifyLink.Track && addresses.isEmpty() && types.isEmpty()) {
-            throw IOException("无法确认分享页的内容，请检查资源是否公开。")
+            throw IOException(TextKey.PUBLIC_CONTENT.id)
         }
         val mismatch = try {
             addresses.any { Spotify.parseUrl(it).url != link.url }
         } catch (error: IllegalArgumentException) {
-            throw IOException("分享页没有有效的资源地址。", error)
+            throw IOException(TextKey.RESOURCE_URL.id, error)
         }
-        if (mismatch || types.any { it != expected }) throw IOException("分享页与链接不匹配，请确认资源已公开。")
+        if (mismatch || types.any { it != expected }) throw IOException(TextKey.PAGE_MISMATCH.id)
     }
 
     /** 保留网页给出的顺序和重复项。合作艺人可以去重，歌单中重复出现的歌曲应各占一行。 */

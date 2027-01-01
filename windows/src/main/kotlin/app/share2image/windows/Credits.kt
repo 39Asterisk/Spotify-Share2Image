@@ -1,5 +1,6 @@
 package app.share2image.windows
 
+import app.share2image.core.TextKey
 import org.jetbrains.skia.Canvas
 import org.jetbrains.skia.Color
 import org.jetbrains.skia.FontMgr
@@ -39,8 +40,8 @@ private fun paragraph(
 
 /** 在封面与标识之间居中放置标题和署名。文字超长时逐档缩小，仍放不下就明确报错。 */
 internal fun drawCredits(canvas: Canvas, title: String, artist: String) {
-    require(title.isNotBlank() && artist.isNotBlank()) { "缺少标题或署名，无法生成卡片。" }
-    require(title.length <= 1024 && artist.length <= 1024) { "标题或署名过长，无法放入卡片。" }
+    require(title.isNotBlank() && artist.isNotBlank()) { TextKey.CREDITS_MISSING.id }
+    require(title.length <= 1024 && artist.length <= 1024) { TextKey.CREDITS_LENGTH.id }
     FontCollection().use { fonts ->
         fonts.setDefaultFontManager(FontMgr.default)
         for (size in listOf(72, 66, 60, 54, 48, 42, 36, 30)) {
@@ -50,7 +51,7 @@ internal fun drawCredits(canvas: Canvas, title: String, artist: String) {
                     val space = Geometry.TEXT_BOTTOM - Geometry.TEXT_TOP
                     if (total <= space && maxOf(name.longestLine, singer.longestLine) <= Geometry.COVER_SIZE + 1) {
                         if (name.unresolvedGlyphsCount > 0 || singer.unresolvedGlyphsCount > 0) {
-                            throw IOException("当前系统缺少显示标题或署名所需的字体。")
+                            throw IOException(TextKey.FONT_MISSING.id)
                         }
                         val top = Geometry.TEXT_TOP + (space - total) / 2
                         name.paint(canvas, Geometry.INSET, top)
@@ -61,7 +62,7 @@ internal fun drawCredits(canvas: Canvas, title: String, artist: String) {
             }
         }
     }
-    throw IOException("标题或署名过长，无法完整放入卡片。")
+    throw IOException(TextKey.CREDITS_LAYOUT.id)
 }
 
 /** 列表每一行的高度固定。先缩小较长的文字，仍然过长时由 Skia 按字形省略，避免挤占下一行。 */

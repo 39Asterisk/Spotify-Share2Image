@@ -32,9 +32,9 @@ if ($LASTEXITCODE -ne 0) { throw '共享源码编译失败。' }
 $arguments = @()
 if ($Online) { $arguments += '--online' }
 if ($ReferencePng) { $arguments += (Resolve-Path -LiteralPath $ReferencePng).Path }
-java '-Djava.net.useSystemProxies=true' '-Djava.awt.headless=true' '-Dfile.encoding=UTF-8' "-Dshare2image.root=$root" -cp "$jar;$deps" app.share2image.core.CoreChecksKt @arguments
+java '-Djava.net.useSystemProxies=true' '-Djava.awt.headless=true' '-Dfile.encoding=UTF-8' "-Dshare2image.root=$root" -cp "$jar;$deps;$root/core/src/main/resources" app.share2image.core.CoreChecksKt @arguments
 if ($LASTEXITCODE -ne 0) { throw '共享模块测试失败，请查看前面的错误原因。' }
 if ($IncludeAndroid) {
-    java '-Dfile.encoding=UTF-8' -cp "$jar;$deps" app.share2image.android.EditorRecoveryChecksKt
+    java '-Dfile.encoding=UTF-8' -cp "$jar;$deps;$root/core/src/main/resources" app.share2image.android.EditorRecoveryChecksKt
     if ($LASTEXITCODE -ne 0) { throw 'Android 重试和选色恢复测试失败。' }
 }
